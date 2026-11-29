@@ -8,7 +8,7 @@ from google.genai import types
 HOURS_HEBREW = {
     0: "מהדורת חצות",
     1: "מהדורת אחת בלילה",
-    2: "מהדורת שתים בלילה",
+    2: "מהדורת שתיים בלילה",
     3: "מהדורת שלוש בלילה",
     4: "מהדורת ארבע לפנות בוקר",
     5: "מהדורת חמש בבוקר",
@@ -20,7 +20,7 @@ HOURS_HEBREW = {
     11: "מהדורת אחת עשרה בבוקר",
     12: "מהדורת שתים עשרה בצהריים",
     13: "מהדורת אחת בצהריים",
-    14: "מהדורת שתים בצהריים",
+    14: "מהדורת שתיים בצהריים",
     15: "מהדורת שלוש בצהריים",
     16: "מהדורת ארבע אחר הצהריים",
     17: "מהדורת חמש אחר הצהריים",
@@ -62,7 +62,8 @@ def prepare_text_for_tts(text):
     return text.strip()
 
 
-def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None):
+def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
+                      first_after_shabbat=False, last_before_shabbat=False):
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -88,36 +89,36 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None):
 
         if folder_num == "1":
             if items_count <= 3:
-                clean_time = edition_time_str.replace("מהדורת ", "")
-                intro_text = f"השעה {clean_time} אתם מאזינים לעדכון קצר."
+                intro_text = f"השעה {clean_time_str} אתם מאזינים לעדכון קצר."
                 outro_text = "עד כאן."
             else:
-                if current_weekday == 4 and current_hour is not None and current_hour >= 12:
-                    outro_text = "עד כאן המהדורה. אנו מאחלים למאזיננו ולכל עם ישראל שבת שלום ושקטה נשוב בעזרת השם במוצאי השבת."
-                elif current_weekday == 5 or (current_weekday == 6 and current_hour is not None and current_hour < 4):
-                    outro_text = "עד כאן מהדורת מוצאי השבת. תודה ולהתראות במהדורה הבאה."
-                else:
-                    outro_text = "עד כאן המהדורה. תודה ולהתראות במהדורה הבאה."
+                outro_text = "עד כאן המהדורה. תודה ולהתראות במהדורה הבאה."
 
-                if current_weekday == 5 or (current_weekday == 6 and current_hour is not None and current_hour < 4):
-                    intro_text = "שבוע טוב! אתם מאזינים למהדורת מוצאי שבת המורחבת, סיכום חדשות השבת."
+                if current_hour == 0:
+                    intro_text = (
+                        "אתם מאזינים, למהדורת חצות המורחבת, "
+                        "סיכום חדשות היום, בחדשות המידע."
+                    )
+                elif current_hour in (7, 14, 19):
+                    intro_text = (
+                        f"אתם מאזינים, למהדורה מורחבת, "
+                        f"{edition_time_str} בחדשות המידע."
+                    )
                 elif current_hour is not None and current_hour in HOURS_HEBREW:
-                    extended_editions = {7: "מורחבת", 14: "מורחבת", 19: "מורחבת"}
-                    if current_hour == 0:
-                        intro_text = (
-                            "אתם מאזינים, למהדורת חצות המורחבת, "
-                            "סיכום חדשות היום, בחדשות המידע."
-                        )
-                    elif current_hour in extended_editions:
-                        intro_text = (
-                            f"אתם מאזינים, למהדורה "
-                            f"{extended_editions[current_hour]}, "
-                            f"{edition_time_str} בחדשות המידע."
-                        )
-                    else:
-                        intro_text = f"אתם מאזינים ל{edition_time_str} בחדשות המידע."
+                    intro_text = f"אתם מאזינים ל{edition_time_str} בחדשות המידע."
                 else:
                     intro_text = "אתם מאזינים, למהדורת החדשות בחדשות המידע."
+
+            # המהדורה הראשונה אחרי שבת - פתיח מיוחד (רק פעם אחת)
+            if first_after_shabbat:
+                intro_text = "שבוע טוב! אתם מאזינים למהדורת מוצאי שבת המורחבת, סיכום חדשות השבת."
+
+            # המהדורה האחרונה לפני שבת - סיום מיוחד
+            if last_before_shabbat:
+                outro_text = (
+                    "עד כאן המהדורה. אנו מאחלים למאזיננו ולכל עם ישראל "
+                    "שבת שלום ושקטה. נשוב בעזרת השם במוצאי השבת."
+                )
 
         elif folder_num == "5":
             intro_text = f"עדכון תחזית, השעה {clean_time_str}."
@@ -185,25 +186,16 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None):
 הנחיות קריטיות למבנה בשלוחה 1:
 
 - אם יש 3 ידיעות או פחות:
-  1. פתח אך ורק בפתיח הקצר המוגדר.
-  2. אין ליצור חלק של "כותרות".
-  3. אין לחלק את הידיעות לקטגוריות.
-  4. אין להקריא שמות של קטגוריות.
-  5. הצג את כל הידיעות ברצף טבעי, ברור וקולח.
-  6. אין להוסיף כותרת או מעבר בין נושאים.
-  7. סיים בדיוק במילים "עד כאן."
+  1. אין ליצור חלק של "כותרות".
+  2. אין לחלק את הידיעות לקטגוריות ואין להקריא שמות של קטגוריות.
+  3. הצג את כל הידיעות ברצף טבעי, ברור וקולח, בלי כותרת או מעבר בין נושאים.
 
 - אם יש יותר מ-3 ידיעות:
-  1. פתח בפתיח המלא.
-  2. הצג תחילה את "הכותרות" של הידיעות המרכזיות.
-  3. לאחר מכן עבור ל"חדשות בהרחבה".
-  4. סדר את החדשות בהרחבה לפי הקטגוריות המוגדרות בהמשך.
-  5. תחזית מזג האוויר תהיה הקטגוריה האחרונה.
-  6. סיים בדיוק במשפט: "{outro_text}"
+  1. הצג תחילה את "הכותרות" - תמצית קצרה של הנושא המרכזי של כל ידיעה חשובה.
+  2. לאחר מכן עבור ל"חדשות בהרחבה" וסדר את הידיעות לפי הקטגוריות המוגדרות בהמשך.
+  3. תחזית מזג האוויר תהיה הקטגוריה האחרונה.
 
-מבנה הדיווח בשלוחה 1 כאשר יש יותר מ-3 ידיעות:
-א. תחילה הצג את "הכותרות" - תמצית קצרה של הנושא המרכזי של כל ידיעה חשובה.
-ב. לאחר מכן עבור ל"חדשות בהרחבה" ופרט את הידיעות לפי הקטגוריות.
+חשוב מאוד: אל תכתוב פתיח ואל תכתוב משפט סיום. הפתיח והסיום מתווספים אוטומטית על ידי המערכת, וכל הוראה אחרת בנוגע לפתיח או לסיום אינה רלוונטית.
 
 הוראות חובה לכל השלוחות:
 
@@ -333,7 +325,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None):
 
 מבנה המהדורה:
 
-{intro_text}
+כתוב רק את גוף המהדורה, בלי פתיח ובלי משפט סיום (הם מתווספים אוטומטית).
 
 אם יש 3 ידיעות או פחות:
 הצג את הידיעות ברצף טבעי וקולח, ללא כותרות וללא חלוקה לקטגוריות.
@@ -341,9 +333,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None):
 אם יש יותר מ-3 ידיעות:
 הצג תחילה את הכותרות ולאחר מכן את הידיעות בהרחבה לפי הקטגוריות המתאימות. כל קטגוריה תופיע רק אם קיימת בה לפחות ידיעה אחת.
 
-בסיום:
-
-{outro_text}
+אם אין אפילו ידיעה אחת שמתאימה לשלוחה, החזר בדיוק את המילה NO_NEWS ושום דבר אחר.
 """
 
         retry_delays = [10, 20, 40, 90]
@@ -371,9 +361,21 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None):
                         continue
                     raise RuntimeError("Gemini returned an empty response after all attempts.")
 
-                cleaned_output = prepare_text_for_tts(response.text)
+                raw_output = response.text.strip()
+
+                # אין ידיעות מתאימות - לא מחזירים כלום (בלי פתיח וסיום)
+                if not raw_output or "NO_NEWS" in raw_output:
+                    print("Gemini found no suitable news for this folder.")
+                    return ""
+
+                body = prepare_text_for_tts(raw_output)
+
+                if len(body) < 40:
+                    print("Gemini output too short, treating as no news.")
+                    return ""
+
                 print("Successfully generated news using gemini-3.5-flash-lite")
-                return cleaned_output
+                return f"{intro_text}\n\n{body}\n\n{outro_text}"
 
             except Exception as e:
                 print(f"Gemini attempt {attempt}/{total_attempts} failed: {e}")
