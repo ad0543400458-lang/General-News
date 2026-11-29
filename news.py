@@ -230,6 +230,10 @@ categories = {
 # החלף לשם של מודל חזק יותר מהרשימה ב-Google AI Studio.
 TRUTH_MODEL = "gemini-3.5-flash-lite"
 
+# False = בלי חיפוש בגוגל (לא צורך את מכסת ה-Search grounding). הקטע נבנה מציטוטים שמופיעים בכותרות.
+# True = ינסה קודם עם חיפוש בגוגל (גם סתירות בין אמירות), ואם נכשל יעבור למצב שבלי חיפוש.
+TRUTH_USE_SEARCH = False
+
 TRUTH_HEADLINE_SOURCES = [
     "https://news.google.com/rss/search?q=פוליטיקה+ישראל&hl=he&gl=IL&ceid=IL:he",
     "https://news.google.com/rss/search?q=הכנסת&hl=he&gl=IL&ceid=IL:he",
@@ -288,6 +292,36 @@ __HEADLINES__
   "quotes": [
     {"speaker": "שם מלא", "quote": "ציטוט מילולי מדויק", "url": "https://..."},
     {"speaker": "שם מלא", "quote": "ציטוט מילולי מדויק", "url": "https://..."}
+  ],
+  "difference": "משפט תיאורי אחד"
+}
+"""
+
+
+TRUTH_HEADLINES_PROMPT = """
+אתה עורך עיתונאי זהיר ומדויק. התאריך היום: __TODAY__.
+
+להלן כותרות פוליטיות מהימים האחרונים. לכל כותרת יש מספר ותאריך:
+__ITEMS__
+
+המשימה: מצא נושא פוליטי אחד שבו שניים או שלושה אנשי ציבור שונים מצוטטים בכותרות באמירות שונות או מנוגדות.
+לכל ציטוט החזר את מספר הכותרת, את שם הדובר המלא כפי שהוא מופיע בכותרת, ואת הציטוט כפי שהוא מופיע בכותרת בתוך מרכאות.
+
+כללים מחייבים:
+- הציטוט חייב להיות העתק מדויק, תו אחר תו, מתוך הכותרת, ובתוך מרכאות בכותרת. אסור לשנות, לקצר או לתקן.
+- אם שם הדובר המלא אינו מופיע בכותרת, אל תשתמש בכותרת הזו.
+- אסור להסתמך על ידע חיצוני.
+- אסור לייחס כוונות או מניעים, ואסור לכתוב שמישהו שיקר.
+- בשדה difference כתוב משפט אחד עובדתי ותיאורי על במה נבדלות העמדות, בלי שיפוט.
+- אם אין חומר מתאים, החזר mode none.
+
+החזר JSON בלבד, בלי טקסט נוסף ובלי גדרות קוד, במבנה הבא:
+{
+  "mode": "two_sides",
+  "headline": "כותרת קצרה ועניינית",
+  "quotes": [
+    {"id": 3, "speaker": "שם מלא", "quote": "ציטוט מדויק מהכותרת"},
+    {"id": 7, "speaker": "שם מלא", "quote": "ציטוט מדויק מהכותרת"}
   ],
   "difference": "משפט תיאורי אחד"
 }
@@ -577,6 +611,175 @@ def truth_research(client, headlines, now_il, only_two_sides=False):
     return None
 
 
+def collect_truth_items(now_il):
+    """אוסף כותרות מהימים האחרונים עם מספר, תאריך וקישור (למצב שבלי חיפוש)."""
+    items = []
+    seen_titles = set()
+
+    for source in TRUTH_HEADLINE_SOURCES:
+        try:
+            feed = feedparser.parse(source, agent=USER_AGENT)
+        except Exception as e:
+            print(f"Truth RSS error: {e}")
+            continue
+
+        for entry in feed.entries[:25]:
+            if not (hasattr(entry, "published_parsed") and entry.published_parsed):
+                continue
+            published = datetime(*entry.published_parsed[:6], tzinfo=timezone.utc).astimezone(TIMEZONE)
+            if (now_il - published).total_seconds() > 4 * 24 * 3600:
+                continue
+
+            title = getattr(entry, "title", "").strip()
+            title = re.sub(r'<.*?>', '', title)
+            title = re.sub(r'\s+-\s+[^\-"\u201c\u201d\u05f4]{2,40}\s*$', '', title).strip()
+
+            if len(title) < 15 or title in seen_titles:
+                continue
+
+            seen_titles.add(title)
+            items.append({
+                "id": len(items) + 1,
+                "date": published.date(),
+                "title": title,
+                "link": getattr(entry, "link", ""),
+            })
+
+    return items[:80]
+
+
+def verify_headline_quote(q, items_by_id):
+    """בודק שהציטוט מופיע בתוך מרכאות בכותרת עצמה, ליד שם הדובר. מחזיר dict מאומת או None."""
+    if not isinstance(q, dict):
+        return None
+
+    try:
+        item = items_by_id.get(int(q.get("id")))
+    except (TypeError, ValueError):
+        item = None
+    if not item:
+        print("Truth headline verify: unknown headline id.")
+        return None
+
+    quote = (q.get("quote") or "").strip()
+    speaker = (q.get("speaker") or "").strip()
+
+    word_count = len(quote.split())
+    if word_count < 3 or word_count > 40:
+        print("Truth headline verify: quote length out of range.")
+        return None
+    if len(speaker.split()) < 2:
+        print("Truth headline verify: need the full speaker name.")
+        return None
+
+    quote_norm = normalize_for_match(quote)
+    segments = re.findall(r'["\u201c\u201d\u201e\u05f4\u00ab\u00bb]([^"\u201c\u201d\u201e\u05f4\u00ab\u00bb]{6,300})["\u201c\u201d\u201e\u05f4\u00ab\u00bb]', item["title"])
+    if not any(quote_norm and quote_norm in normalize_for_match(seg) for seg in segments):
+        print("Truth headline verify: quote is not inside quotation marks in the headline.")
+        return None
+
+    surname = surname_of(speaker)
+    if len(surname) < 2 or surname not in normalize_for_match(item["title"]):
+        print("Truth headline verify: speaker name is not in the headline.")
+        return None
+
+    return {"speaker": speaker, "quote": quote, "date": item["date"], "url": item["link"]}
+
+
+def build_headline_truth_text(data, items, now_il):
+    """מאמת ומרכיב קטע 'שני צדדים' מציטוטים שמופיעים בכותרות. מחזיר (טקסט, קישורים) או None."""
+    if not isinstance(data, dict) or data.get("mode") != "two_sides":
+        print(f"Truth segment (headlines mode): model returned mode={data.get('mode') if isinstance(data, dict) else None}.")
+        return None
+
+    headline = (data.get("headline") or "").strip().rstrip(".")
+    difference = (data.get("difference") or "").strip().rstrip(".")
+
+    if not headline or has_banned_words(headline):
+        print("Truth segment (headlines mode): bad or missing headline.")
+        return None
+    if has_banned_words(difference):
+        difference = ""
+
+    by_id = {item["id"]: item for item in items}
+    today = now_il.date()
+
+    distinct = []
+    seen_names = set()
+    for q in (data.get("quotes") or [])[:3]:
+        v = verify_headline_quote(q, by_id)
+        if not v or not is_recent(v["date"], today):
+            continue
+        name = surname_of(v["speaker"])
+        if name in seen_names:
+            continue
+        seen_names.add(name)
+        distinct.append(v)
+
+    if len(distinct) < 2:
+        print("Truth segment (headlines mode): fewer than two verified quotes from different speakers.")
+        return None
+
+    parts = [
+        "האמת שמאחורי הפוליטיקה.",
+        f"{headline}.",
+        "הנה מה שצוטט בנושא בכותרות בימים האחרונים.",
+        f"{speak_date(distinct[0]['date'])} נאמר מפי {distinct[0]['speaker']}: {distinct[0]['quote']}.",
+        f"ואילו {speak_date(distinct[1]['date'])} נאמר מפי {distinct[1]['speaker']}: {distinct[1]['quote']}.",
+    ]
+    if len(distinct) >= 3:
+        parts.append(
+            f"ועוד, {speak_date(distinct[2]['date'])} נאמר מפי {distinct[2]['speaker']}: {distinct[2]['quote']}."
+        )
+    if difference:
+        parts.append(f"{difference}.")
+    parts.append("אנחנו נמשיך לבדוק את העובדות שמאחורי הכותרות.")
+
+    final_text = "\n\n".join(parts)
+    if len(final_text) > 2500:
+        print("Truth segment (headlines mode): text too long.")
+        return None
+
+    return final_text, [v["url"] for v in distinct if v["url"]]
+
+
+def truth_from_headlines(client, now_il):
+    """מצב שבלי חיפוש בגוגל: בונה את הקטע מציטוטים שמופיעים בכותרות."""
+    items = collect_truth_items(now_il)
+    if len(items) < 8:
+        print("Truth segment (headlines mode): not enough headlines.")
+        return None
+
+    lines = "\n".join(f"{it['id']}. [{it['date']:%d.%m.%Y}] {it['title']}" for it in items)
+    prompt = (
+        TRUTH_HEADLINES_PROMPT
+        .replace("__TODAY__", now_il.strftime("%d.%m.%Y"))
+        .replace("__ITEMS__", lines)
+    )
+
+    data = None
+    retry_delays = [10, 30]
+    for attempt in range(len(retry_delays) + 1):
+        try:
+            response = client.models.generate_content(
+                model=TRUTH_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(temperature=0.1),
+            )
+            data = parse_json_block(response.text)
+            break
+        except Exception as e:
+            print(f"Truth headlines attempt {attempt + 1} failed: {e}")
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+
+    if not data:
+        print("Truth segment (headlines mode): no usable answer from the model.")
+        return None
+
+    return build_headline_truth_text(data, items, now_il)
+
+
 def run_truth_segment(now_il):
     """קטע יומי: מחקר, אימות בקוד, והעלאה לשלוחה 2."""
 
@@ -623,22 +826,25 @@ def run_truth_segment(now_il):
                 print("Truth segment already uploaded today.")
                 return
 
-        headlines = collect_truth_headlines(now_il)
-        if len(headlines) < 5:
-            print("Truth segment: not enough headlines.")
-            return
-
         client = genai.Client(api_key=api_key)
-
-        # ניסיון ראשון: סתירה או שני צדדים. ניסיון שני: שני צדדים בלבד.
         result = None
-        for only_two_sides in (False, True):
-            data = truth_research(client, headlines, now_il, only_two_sides)
-            if not data:
-                continue
-            result = build_truth_text(data, now_il)
-            if result:
-                break
+
+        # מצב עם חיפוש בגוגל (רק אם הוגדר TRUTH_USE_SEARCH = True)
+        if TRUTH_USE_SEARCH:
+            headlines = collect_truth_headlines(now_il)
+            if len(headlines) >= 5:
+                # ניסיון ראשון: סתירה או שני צדדים. ניסיון שני: שני צדדים בלבד.
+                for only_two_sides in (False, True):
+                    data = truth_research(client, headlines, now_il, only_two_sides)
+                    if not data:
+                        continue
+                    result = build_truth_text(data, now_il)
+                    if result:
+                        break
+
+        # מצב שבלי חיפוש: ציטוטים מתוך הכותרות
+        if not result:
+            result = truth_from_headlines(client, now_il)
 
         if not result:
             print("Truth segment: no verified material today. Nothing uploaded.")
@@ -719,9 +925,9 @@ def run_truth_segment(now_il):
 # ===========================
 # סקר שבועי (שלוחה 3) והימור שבועי (שלוחה 4)
 # ===========================
-# כל עוד POLLS_LIVE = False הקוד רק מציג בלוג מה היה עושה, ולא משנה כלום בימות המשיח.
-# אחרי שבדקת בלוג שהכל נראה תקין, שנה ל-True.
-POLLS_LIVE = False
+# POLLS_LIVE = True: הסקר וההימור באמת עולים לימות המשיח.
+# (False = רק כתיבה ללוג של מה שהיה קורה, בלי לשנות כלום בימות המשיח.)
+POLLS_LIVE = True
 
 # כמה סקרים/הימורים פעילים בכל שלוחה (הישנים יוסרו מהרשימה, התיקיות שלהם נשארות)
 POLLS_KEEP_ACTIVE = 3
@@ -730,6 +936,13 @@ POLLS_MODEL = "gemini-3.5-flash-lite"
 
 # שם תיקיית הסקר = קידומת + מספר. אצלך התיקיות נקראות 1, 2, 3... לכן הקידומת ריקה.
 POLLS_FOLDER_PREFIX = ""
+
+# False = יצירת הסקר וההימור בלי חיפוש בגוגל (לא צורך את מכסת ה-Search grounding, שאצלך נגמרה).
+# True = עם חיפוש בגוגל (דורש מכסת חיפוש בחשבון Gemini).
+POLLS_USE_SEARCH = False
+
+# True = להריץ את הסקר וההימור מיד בריצה הבאה, לבדיקה. בשימוש רגיל להשאיר False.
+POLLS_TEST_NOW = False
 POLL_EXT = "3"   # שלוחת הסקרים
 BET_EXT = "4"    # שלוחת ההימורים
 
@@ -785,6 +998,44 @@ __HEADLINES__
 """
 
 
+POLL_PROMPT_NO_SEARCH = """
+אתה עורך סקרים והימורי ניבוי (ללא כסף) לקו חדשות טלפוני בעברית. התאריך היום: __TODAY__.
+
+אין לך גישה לאינטרנט. להלן כותרות מהשבוע האחרון, וכל כותרת מסומנת בתאריך הפרסום שלה:
+__HEADLINES__
+
+בחר את הנושאים רק לפי הכותרות האלה. נושא "מדובר ביותר" הוא נושא שמופיע בכמה שיותר כותרות.
+
+צור שני פריטים, בשני נושאים שונים:
+
+1. poll - סקר דעות: שאלה על נושא ציבורי אקטואלי, למשל "האם אתה תומך ב...".
+   שלוש אפשרויות תשובה ניטרליות ומאוזנות (למשל תומך, מתנגד, אין לי דעה, או שלוש עמדות שונות).
+
+2. bet - הימור ניבוי (בלי כסף): שאלה על אירוע עתידי שעדיין לא קרה והתוצאה שלו אינה ידועה.
+   שלוש אפשרויות שאינן חופפות ומכסות את כל התוצאות האפשריות.
+   הנושא חייב להופיע בכותרות מארבעת הימים האחרונים, והכותרות חייבות להראות שהאירוע עדיין צפוי או תלוי ועומד.
+   אסור הימור על אירוע שכבר קרה או שכבר הוכרע לפי הכותרות.
+
+כללים:
+- ניסוח ניטרלי, בלי מילים טעונות ובלי להכריע מראש.
+- שאלה קצרה (עד 30 מילים), וכל אפשרות עד 10 מילים.
+- אסור לשאול על אשמתו של אדם בשמו.
+- בהימור: לא על פגיעה בבני אדם, הרוגים, פיגועים, מחלות או מוות של אדם. בלי כסף ובלי פרסים.
+- הימנע מנושאי בידור, ספורט מקצועי, סמים, הימורים ורצח.
+- אל תשתמש בידע שלא מופיע בכותרות.
+- אם אין נושא מתאים לאחד מהפריטים, החזר null באותו שדה.
+- בהימור חובה evidence_headline: העתק מדויק, תו אחר תו, של כותרת אחת מהרשימה (כולל התאריך בסוגריים מרובעים בתחילתה),
+  מהימים האחרונים, שמראה שהאירוע עדיין צפוי.
+
+החזר JSON בלבד, בלי טקסט נוסף ובלי גדרות קוד, במבנה הבא:
+{
+  "poll": {"question": "שאלה", "options": ["אפשרות ראשונה", "אפשרות שנייה", "אפשרות שלישית"]},
+  "bet": {"question": "שאלה", "options": ["אפשרות ראשונה", "אפשרות שנייה", "אפשרות שלישית"],
+          "evidence_headline": "[29.11.2026] כותרת מהרשימה"}
+}
+"""
+
+
 def collect_week_headlines(now_il):
     """אוסף כותרות מ-8 הימים האחרונים כדי שהמודל יבחר נושאים."""
     headlines = []
@@ -798,10 +1049,11 @@ def collect_week_headlines(now_il):
             continue
 
         for item in feed.entries[:30]:
-            if hasattr(item, "published_parsed") and item.published_parsed:
-                published = datetime(*item.published_parsed[:6], tzinfo=timezone.utc).astimezone(TIMEZONE)
-                if (now_il - published).total_seconds() > 8 * 24 * 3600:
-                    continue
+            if not (hasattr(item, "published_parsed") and item.published_parsed):
+                continue
+            published = datetime(*item.published_parsed[:6], tzinfo=timezone.utc).astimezone(TIMEZONE)
+            if (now_il - published).total_seconds() > 8 * 24 * 3600:
+                continue
 
             title = getattr(item, "title", "").strip()
             title = re.sub(r'<.*?>', '', title)
@@ -811,7 +1063,7 @@ def collect_week_headlines(now_il):
                 continue
 
             seen_titles.add(title)
-            headlines.append(title)
+            headlines.append(f"[{published:%d.%m.%Y}] {title}")
 
     return headlines[:80]
 
@@ -819,10 +1071,14 @@ def collect_week_headlines(now_il):
 def poll_research(client, headlines, now_il):
     """שולח ל-Gemini (עם חיפוש באינטרנט) ומחזיר JSON עם סקר והימור."""
     prompt = (
-        POLL_PROMPT
+        (POLL_PROMPT if POLLS_USE_SEARCH else POLL_PROMPT_NO_SEARCH)
         .replace("__TODAY__", now_il.strftime("%d.%m.%Y"))
         .replace("__HEADLINES__", "\n".join(f"- {h}" for h in headlines))
     )
+
+    config_args = {"temperature": 0.3}
+    if POLLS_USE_SEARCH:
+        config_args["tools"] = [types.Tool(google_search=types.GoogleSearch())]
 
     retry_delays = [10, 30]
     for attempt in range(len(retry_delays) + 1):
@@ -830,10 +1086,7 @@ def poll_research(client, headlines, now_il):
             response = client.models.generate_content(
                 model=POLLS_MODEL,
                 contents=prompt,
-                config=types.GenerateContentConfig(
-                    tools=[types.Tool(google_search=types.GoogleSearch())],
-                    temperature=0.3,
-                ),
+                config=types.GenerateContentConfig(**config_args),
             )
             data = parse_json_block(response.text)
             if data:
@@ -848,7 +1101,7 @@ def poll_research(client, headlines, now_il):
     return None
 
 
-def validate_poll_item(item, now_il, is_bet):
+def validate_poll_item(item, now_il, is_bet, headlines=None):
     """בודק שהסקר/ההימור תקינים. מחזיר {"question", "options"} או None."""
     if not isinstance(item, dict):
         return None
@@ -876,15 +1129,30 @@ def validate_poll_item(item, now_il, is_bet):
             print("Bet validate: topic involves harm to people.")
             return None
 
-        url = (item.get("evidence_url") or "").strip()
-        if not url.startswith("http"):
-            print("Bet validate: no evidence URL.")
-            return None
+        if POLLS_USE_SEARCH:
+            url = (item.get("evidence_url") or "").strip()
+            if not url.startswith("http"):
+                print("Bet validate: no evidence URL.")
+                return None
 
-        page_text, pub_date = fetch_truth_page(url)
-        if not page_text or not is_recent(pub_date, now_il.date()):
-            print("Bet validate: evidence page missing or not recent.")
-            return None
+            page_text, pub_date = fetch_truth_page(url)
+            if not page_text or not is_recent(pub_date, now_il.date()):
+                print("Bet validate: evidence page missing or not recent.")
+                return None
+        else:
+            # בלי חיפוש: חובה כותרת מהרשימה, מהימים האחרונים, שמראה שהנושא חי
+            evidence = (item.get("evidence_headline") or "").strip()
+            if not evidence or evidence not in (headlines or []):
+                print("Bet validate: evidence headline is not one of the provided headlines.")
+                return None
+            m = re.match(r'^\[(\d{2}\.\d{2}\.\d{4})\]', evidence)
+            try:
+                evidence_date = datetime.strptime(m.group(1), "%d.%m.%Y").date() if m else None
+            except ValueError:
+                evidence_date = None
+            if not is_recent(evidence_date, now_il.date()):
+                print("Bet validate: evidence headline is not recent.")
+                return None
 
     return {"question": question, "options": options}
 
@@ -1107,10 +1375,11 @@ def publish_poll(token, ext, item, label, dry_run):
 
 
 def run_weekly_polls(now_il, state):
-    """כל יום ראשון ב-19:00: סקר לשלוחה 3 והימור לשלוחה 4, מנושאי השבוע."""
-    force = os.environ.get("POLLS_FORCE") == "1"
+    """כל שבוע בחצות שבין ראשון לשני: סקר לשלוחה 3 והימור לשלוחה 4, מנושאי השבוע."""
+    force = POLLS_TEST_NOW or os.environ.get("POLLS_FORCE") == "1"
 
-    if not force and not (now_il.weekday() == 6 and now_il.hour == 19):
+    # כל שבוע בחצות שבין יום ראשון ליום שני (יום שני בשעה 00:00)
+    if not force and not (now_il.weekday() == 0 and now_il.hour == 0):
         return
 
     token = os.environ.get("YEMOT_TOKEN", "")
@@ -1141,8 +1410,8 @@ def run_weekly_polls(now_il, state):
             print("Polls: no data from the model.")
             return
 
-        poll = validate_poll_item(data.get("poll"), now_il, is_bet=False)
-        bet = validate_poll_item(data.get("bet"), now_il, is_bet=True)
+        poll = validate_poll_item(data.get("poll"), now_il, False, headlines)
+        bet = validate_poll_item(data.get("bet"), now_il, True, headlines)
 
         published_any = False
 
@@ -1210,7 +1479,7 @@ def main():
     # קטע יומי: האמת שמאחורי הפוליטיקה
     run_truth_segment(now_il)
 
-    # סקר שבועי והימור שבועי (ימי ראשון ב-19:00)
+    # סקר שבועי והימור שבועי (בחצות שבין ראשון לשני)
     run_weekly_polls(now_il, state)
     
     for folder, category in categories.items():
