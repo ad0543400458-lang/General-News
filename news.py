@@ -11,6 +11,9 @@ from datetime import datetime, timezone
 from pydub import AudioSegment
 from ai_editor import edit_news_with_ai
 from google import genai
+from google.genai import types
+import html
+import time
 
 async def create_tts(text, output_file):
     # ניתן לשנות את הקצב (למשל "+10%" להאצה קלה, "+15%" להאצה משמעותית יותר, או "-10%" להאטה)
@@ -220,16 +223,373 @@ categories = {
 }
 
 
-def run_truth_segment(now_il):
-    """יצירת קטע יומי: בדיקת הצהרות ופערים בפוליטיקה והעלאה לשלוחה 2."""
+# ===========================
+# קטע יומי: האמת שמאחורי הפוליטיקה
+# ===========================
+# שם המודל לקטע הזה. אם בלוג מופיעה שגיאה בנוגע לחיפוש או לכלים,
+# החלף לשם של מודל חזק יותר מהרשימה ב-Google AI Studio.
+TRUTH_MODEL = "gemini-3.5-flash-lite"
 
-    if now_il.hour != 14:
+TRUTH_HEADLINE_SOURCES = [
+    "https://news.google.com/rss/search?q=פוליטיקה+ישראל&hl=he&gl=IL&ceid=IL:he",
+    "https://news.google.com/rss/search?q=הכנסת&hl=he&gl=IL&ceid=IL:he",
+    "https://news.google.com/rss/search?q=ראש+הממשלה&hl=he&gl=IL&ceid=IL:he",
+    "https://news.google.com/rss/search?q=קואליציה+אופוזיציה&hl=he&gl=IL&ceid=IL:he",
+    "https://news.google.com/rss/search?q=שרים+הצהרה&hl=he&gl=IL&ceid=IL:he",
+    "https://www.maariv.co.il/Rss/RssFeedsMivzakim",
+    "https://rss.walla.co.il/feed/22",
+]
+
+# מילים שאסור שיופיעו בטקסט שהמודל כתב (כותרת / משפט ההבדל)
+TRUTH_BANNED_WORDS = [
+    "שיקר", "שקר", "משקר", "שקרן", "רמאי", "רמאות",
+    "מושחת", "בוגד", "מניע", "תעמולה", "מניפולציה", "בגלל הבחירות",
+]
+
+HEB_MONTHS = [
+    "", "ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני",
+    "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר",
+]
+
+TRUTH_PROMPT = """
+אתה חוקר עיתונאי זהיר ומדויק. התאריך היום: __TODAY__.
+
+להלן כותרות מהיממה האחרונה:
+__HEADLINES__
+
+המשימה שלך:
+1. בחר נושא פוליטי מרכזי אחד מתוך הכותרות.
+2. השתמש בחיפוש באינטרנט כדי למצוא כתבות אמיתיות על הנושא ולהעתיק מהן ציטוטים מילוליים.
+3. החזר אחד משלושה מצבים:
+
+מצב "contradiction":
+אדם אחד בעל תפקיד ציבורי, ושתי אמירות מפורשות שלו באותו נושא שסותרות זו את זו.
+האמירה העדכנית פורסמה בשלושת הימים האחרונים. האמירה הקודמת פורסמה לפחות שבוע לפני כן.
+
+מצב "two_sides":
+אם אין סתירה מתועדת: שניים או שלושה ציטוטים מילוליים של בעלי תפקידים שונים,
+בעלי עמדות מנוגדות באותו נושא, מכתבות שפורסמו בשלושת הימים האחרונים.
+
+מצב "none":
+אם אין חומר מתועד שעומד בכללים.
+
+כללים מחייבים:
+- כל ציטוט חייב להיות העתק מדויק, מילה במילה, מתוך טקסט הכתבה, באורך 5 עד 40 מילים. אסור לשנות, לקצר באמצע או לתקן ציטוט.
+- לכל ציטוט יש לציין את כתובת ה-URL המלאה של הכתבה עצמה, ואת שם הדובר המלא כפי שמופיע בכתבה.
+- אסור להסתמך על זיכרון או ידע כללי. רק על כתבות שמצאת עכשיו בחיפוש.
+- אסור לייחס כוונות או מניעים, ואסור לכתוב שמישהו שיקר.
+- בשדה difference כתוב משפט אחד עובדתי ותיאורי שמתאר במה נבדלות האמירות, בלי שיפוט ובלי הסבר למה.
+- אם יש ספק, החזר none.
+
+החזר JSON בלבד, בלי טקסט נוסף ובלי גדרות קוד, במבנה הבא:
+{
+  "mode": "contradiction",
+  "headline": "כותרת קצרה ועניינית",
+  "quotes": [
+    {"speaker": "שם מלא", "quote": "ציטוט מילולי מדויק", "url": "https://..."},
+    {"speaker": "שם מלא", "quote": "ציטוט מילולי מדויק", "url": "https://..."}
+  ],
+  "difference": "משפט תיאורי אחד"
+}
+"""
+
+
+def parse_json_block(text):
+    """מוציא אובייקט JSON מתוך טקסט (גם אם יש סביבו מילים או גדרות קוד)."""
+    if not text:
+        return None
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        return json.loads(text[start:end + 1])
+    except Exception:
+        return None
+
+
+def normalize_for_match(text):
+    """מנרמל טקסט להשוואה: בלי ניקוד, פיסוק, גרשיים ורווחים כפולים."""
+    text = html.unescape(text or "")
+    text = text.replace("\u05BE", " ")                 # מקף עברי
+    text = re.sub(r'[\u0591-\u05C7]', '', text)        # ניקוד וטעמים
+    text = re.sub(r'[^\w\s]', ' ', text)               # פיסוק וגרשיים
+    text = re.sub(r'\s+', ' ', text).strip().lower()
+    return text
+
+
+def extract_publish_date(raw_html):
+    """מנסה למצוא תאריך פרסום של כתבה מתוך ה-HTML. מחזיר date או None."""
+    patterns = [
+        r'"datePublished"\s*:\s*"(\d{4}-\d{2}-\d{2})',
+        r'property=["\']article:published_time["\']\s+content=["\'](\d{4}-\d{2}-\d{2})',
+        r'content=["\'](\d{4}-\d{2}-\d{2})[^"\']*["\']\s+property=["\']article:published_time["\']',
+        r'<time[^>]+datetime=["\'](\d{4}-\d{2}-\d{2})',
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, raw_html)
+        if match:
+            try:
+                return datetime.strptime(match.group(1), "%Y-%m-%d").date()
+            except ValueError:
+                continue
+    return None
+
+
+def fetch_truth_page(url):
+    """מוריד כתבה. מחזיר (טקסט נקי, תאריך פרסום). אם נכשל: ("", None)."""
+    try:
+        r = requests.get(
+            url,
+            headers={"User-Agent": USER_AGENT, "Accept-Language": "he-IL,he;q=0.9"},
+            timeout=25,
+            allow_redirects=True
+        )
+    except Exception as e:
+        print(f"Truth fetch error for {url}: {e}")
+        return "", None
+
+    if r.status_code != 200:
+        print(f"Truth fetch status {r.status_code} for {url}")
+        return "", None
+
+    raw_html = r.content.decode("utf-8", errors="ignore")[:1500000]
+    pub_date = extract_publish_date(raw_html)
+
+    cleaned = re.sub(r'(?is)<(script|style|noscript)[^>]*>.*?</\1>', ' ', raw_html)
+    cleaned = re.sub(r'(?s)<[^>]+>', ' ', cleaned)
+    cleaned = html.unescape(cleaned)
+    cleaned = re.sub(r'\s+', ' ', cleaned).strip()
+    return cleaned, pub_date
+
+
+def surname_of(speaker):
+    parts = normalize_for_match(speaker).split()
+    return parts[-1] if parts else ""
+
+
+def verify_truth_quote(item):
+    """בודק בקוד שהציטוט באמת מופיע בכתבה, ליד שם הדובר. מחזיר dict מאומת או None."""
+    if not isinstance(item, dict):
+        return None
+
+    quote = (item.get("quote") or "").strip()
+    speaker = (item.get("speaker") or "").strip()
+    url = (item.get("url") or "").strip()
+
+    word_count = len(quote.split())
+    if word_count < 5 or word_count > 40:
+        print("Truth verify: quote length out of range.")
+        return None
+    if len(speaker.split()) < 2 or not url.startswith("http"):
+        print("Truth verify: missing full speaker name or URL.")
+        return None
+
+    page_text, pub_date = fetch_truth_page(url)
+    if not page_text:
+        return None
+
+    page_norm = normalize_for_match(page_text)
+    quote_norm = normalize_for_match(quote)
+    pos = page_norm.find(quote_norm)
+    if pos == -1:
+        print(f"Truth verify: quote NOT found in {url}")
+        return None
+
+    surname = surname_of(speaker)
+    window = page_norm[max(0, pos - 1500): pos + len(quote_norm) + 1500]
+    if len(surname) < 2 or surname not in window:
+        print(f"Truth verify: speaker name not near the quote in {url}")
+        return None
+
+    return {"speaker": speaker, "quote": quote, "url": url, "date": pub_date}
+
+
+def has_banned_words(text):
+    return any(word in text for word in TRUTH_BANNED_WORDS)
+
+
+def speak_date(d):
+    return f"בתאריך {d.day} ב{HEB_MONTHS[d.month]} {d.year}"
+
+
+def is_recent(d, today):
+    """האם התאריך בשלושת הימים האחרונים (עם מרווח קטן לשעון)."""
+    return d is not None and -1 <= (today - d).days <= 3
+
+
+def build_truth_text(data, now_il):
+    """מאמת את מה שהמודל החזיר ומרכיב את טקסט הקטע. מחזיר (טקסט, רשימת קישורים) או None."""
+    if not isinstance(data, dict):
+        return None
+
+    mode = data.get("mode")
+    if mode not in ("contradiction", "two_sides"):
+        print(f"Truth segment: model returned mode={mode}.")
+        return None
+
+    headline = (data.get("headline") or "").strip().rstrip(".")
+    difference = (data.get("difference") or "").strip().rstrip(".")
+
+    if not headline or has_banned_words(headline):
+        print("Truth segment: bad or missing headline.")
+        return None
+    if has_banned_words(difference):
+        difference = ""
+
+    verified = []
+    for q in (data.get("quotes") or [])[:3]:
+        v = verify_truth_quote(q)
+        if v:
+            verified.append(v)
+
+    today = now_il.date()
+
+    if mode == "contradiction":
+        if len(verified) != 2:
+            print("Truth segment: contradiction needs two verified quotes.")
+            return None
+
+        a, b = verified
+        if surname_of(a["speaker"]) != surname_of(b["speaker"]):
+            print("Truth segment: the two quotes are not from the same speaker.")
+            return None
+        if a["date"] is None or b["date"] is None:
+            print("Truth segment: missing publish date on a source.")
+            return None
+
+        first, second = sorted(verified, key=lambda v: v["date"])
+        if (second["date"] - first["date"]).days < 7:
+            print("Truth segment: quotes are less than a week apart.")
+            return None
+        if not is_recent(second["date"], today):
+            print("Truth segment: the recent quote is not from the last few days.")
+            return None
+
+        parts = [
+            "האמת שמאחורי הפוליטיקה.",
+            f"{headline}.",
+            f"{speak_date(first['date'])} נאמר מפי {first['speaker']}: {first['quote']}.",
+            f"ואילו {speak_date(second['date'])} נאמר מפי {second['speaker']}: {second['quote']}.",
+        ]
+        used = [first, second]
+
+    else:
+        fresh = [v for v in verified if is_recent(v["date"], today)]
+        distinct = []
+        seen_names = set()
+        for v in fresh:
+            name = surname_of(v["speaker"])
+            if name not in seen_names:
+                seen_names.add(name)
+                distinct.append(v)
+        if len(distinct) < 2:
+            print("Truth segment: two_sides needs two recent quotes from different speakers.")
+            return None
+
+        parts = [
+            "האמת שמאחורי הפוליטיקה.",
+            f"{headline}.",
+            "הנה מה שנאמר בנושא בימים האחרונים.",
+            f"{speak_date(distinct[0]['date'])} נאמר מפי {distinct[0]['speaker']}: {distinct[0]['quote']}.",
+            f"מנגד, {speak_date(distinct[1]['date'])} נאמר מפי {distinct[1]['speaker']}: {distinct[1]['quote']}.",
+        ]
+        if len(distinct) >= 3:
+            parts.append(
+                f"ועוד, {speak_date(distinct[2]['date'])} נאמר מפי {distinct[2]['speaker']}: {distinct[2]['quote']}."
+            )
+        used = distinct[:3]
+
+    if difference:
+        parts.append(f"{difference}.")
+    parts.append("אנחנו נמשיך לבדוק את העובדות שמאחורי הכותרות.")
+
+    final_text = "\n\n".join(parts)
+    if len(final_text) > 2500:
+        print("Truth segment: text too long.")
+        return None
+
+    return final_text, [v["url"] for v in used]
+
+
+def collect_truth_headlines(now_il):
+    """אוסף כותרות מהיממה האחרונה כדי שהמודל יבחר נושא."""
+    headlines = []
+    seen_titles = set()
+
+    for source in TRUTH_HEADLINE_SOURCES:
+        try:
+            feed = feedparser.parse(source, agent=USER_AGENT)
+        except Exception as e:
+            print(f"Truth RSS error: {e}")
+            continue
+
+        for item in feed.entries[:15]:
+            if hasattr(item, "published_parsed") and item.published_parsed:
+                published = datetime(*item.published_parsed[:6], tzinfo=timezone.utc).astimezone(TIMEZONE)
+                if (now_il - published).total_seconds() > 36 * 3600:
+                    continue
+
+            title = getattr(item, "title", "").strip()
+            title = re.sub(r'<.*?>', '', title)
+            title = re.sub(r'\s*-\s*[^\-]+\s*$', '', title).strip()
+
+            if len(title) < 15 or title in seen_titles:
+                continue
+
+            seen_titles.add(title)
+            headlines.append(title)
+
+    return headlines[:60]
+
+
+def truth_research(client, headlines, now_il, only_two_sides=False):
+    """שולח את הכותרות ל-Gemini (עם חיפוש באינטרנט) ומחזיר את ה-JSON שלו."""
+    prompt = (
+        TRUTH_PROMPT
+        .replace("__TODAY__", now_il.strftime("%d.%m.%Y"))
+        .replace("__HEADLINES__", "\n".join(f"- {h}" for h in headlines))
+    )
+    if only_two_sides:
+        prompt += "\nהפעם החזר רק את המצב two_sides או none."
+
+    retry_delays = [10, 30]
+    for attempt in range(len(retry_delays) + 1):
+        try:
+            response = client.models.generate_content(
+                model=TRUTH_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    tools=[types.Tool(google_search=types.GoogleSearch())],
+                    temperature=0.2,
+                ),
+            )
+            data = parse_json_block(response.text)
+            if data:
+                return data
+            print("Truth research: could not read JSON from the model.")
+            return None
+        except Exception as e:
+            print(f"Truth research attempt {attempt + 1} failed: {e}")
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+
+    return None
+
+
+def run_truth_segment(now_il):
+    """קטע יומי: מחקר, אימות בקוד, והעלאה לשלוחה 2."""
+
+    force = os.environ.get("TRUTH_FORCE") == "1"
+    dry_run = os.environ.get("TRUTH_DRY_RUN") == "1"
+
+    if now_il.hour != 14 and not force:
         return
 
     token = os.environ.get("YEMOT_TOKEN", "")
     api_key = os.environ.get("GEMINI_API_KEY", "")
 
-    if not token or not api_key:
+    if not api_key or (not token and not dry_run):
         print("Truth segment skipped: missing API keys.")
         return
 
@@ -239,182 +599,60 @@ def run_truth_segment(now_il):
     list_url = "https://www.call2all.co.il/ym/api/GetIVR2Dir"
     upload_url = "https://www.call2all.co.il/ym/api/UploadFile"
 
+    mp3_name = "truth_segment.mp3"
+    wav_name = "truth_segment.wav"
+
     try:
-        # בדיקה אם כבר נוצר קטע היום
-        response = requests.post(
-            list_url,
-            data={"token": token, "path": "ivr2:/2/"},
-            timeout=30
-        )
-        response.raise_for_status()
+        files_data = {}
 
-        files_data = response.json()
-        existing_files = [
-            f.get("name", "") for f in files_data.get("files", [])
-        ]
+        if not dry_run:
+            # בדיקה אם כבר נוצר קטע היום
+            response = requests.post(
+                list_url,
+                data={"token": token, "path": "ivr2:/2/"},
+                timeout=30
+            )
+            response.raise_for_status()
 
-        if marker_name in existing_files:
-            print("Truth segment already uploaded today.")
+            files_data = response.json()
+            existing_files = [
+                f.get("name", "") for f in files_data.get("files", [])
+            ]
+
+            if marker_name in existing_files:
+                print("Truth segment already uploaded today.")
+                return
+
+        headlines = collect_truth_headlines(now_il)
+        if len(headlines) < 5:
+            print("Truth segment: not enough headlines.")
             return
 
-        # מקורות חדשות ממוקדים
-        sources = [
-            "https://news.google.com/rss/search?q=פוליטיקה+ישראל&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=הצהרות+פוליטיקאים&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=הבטחות+ממשלה&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=חברי+כנסת+התבטאות&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=ממשלה+החלטות+ביקורת&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=שרים+אמרו+בעבר&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=פוליטיקה+ישראל&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=הצהרות+פוליטיקאים&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=הבטחות+ממשלה&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=חברי+כנסת+התבטאות&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=שרים+אמרו+בעבר&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=פוליטיקאי+הבטיח+בעבר&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=שינה+את+עמדתו+פוליטיקה&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=הצבעה+קודמת+הצהרה+שר&hl=he&gl=IL&ceid=IL:he",
-            "https://news.google.com/rss/search?q=ציטוטים+קודמים+פוליטיקאים&hl=he&gl=IL&ceid=IL:he",
-          
-        ]
-
-        news_items = []
-        seen_links = set()
-
-        for source in sources:
-            try:
-                feed = feedparser.parse(source, agent=USER_AGENT)
-
-                for item in feed.entries[:20]:
-                    link = getattr(item, "link", "")
-
-                    if not link or link in seen_links:
-                        continue
-
-                    seen_links.add(link)
-
-                    title = getattr(item, "title", "")
-                    summary = getattr(item, "summary", "")
-
-                    if not title and not summary:
-                        continue
-
-                    news_items.append(
-                        f"כותרת: {title}\n"
-                        f"תוכן: {summary}\n"
-                        f"קישור מקור: {link}"
-                    )
-
-            except Exception as e:
-                print(f"Truth RSS error: {e}")
-
-        if not news_items:
-            print("No political news found for truth segment.")
-            return
-
-        raw_text = "\n\n---\n\n".join(news_items)
-
-        # יצירת בדיקת עובדות באמצעות Gemini
         client = genai.Client(api_key=api_key)
 
-        prompt = f"""
-אתה עורך תחקירים עיתונאיים.
+        # ניסיון ראשון: סתירה או שני צדדים. ניסיון שני: שני צדדים בלבד.
+        result = None
+        for only_two_sides in (False, True):
+            data = truth_research(client, headlines, now_il, only_two_sides)
+            if not data:
+                continue
+            result = build_truth_text(data, now_il)
+            if result:
+                break
 
-מטרת הקטע היא לחשוף פערים אמיתיים בין הצהרות של אנשי ציבור,
-הבטחות פוליטיות, הצבעות, החלטות ומעשים.
-
-עליך לבדוק את החדשות שהתקבלו ולחפש מקרה אחד בלבד
-שבו יש ראיה ברורה לפער משמעותי בין אמירה קודמת
-לבין אמירה או מעשה מאוחרים יותר.
-
-כללים מחייבים:
-
-1. אסור להמציא ציטוטים, תאריכים, אירועים או עובדות.
-2. אין לקבוע שאדם שיקר אם אין לכך הוכחה.
-3. יש להבחין בין שינוי עמדה, סתירה, הבטחה שלא קוימה
-   וטענה שקרית. אלה אינם אותו הדבר.
-4. כדי לפרסם סתירה בין שתי אמירות, שתי האמירות חייבות
-   להופיע במפורש בטקסט המקורות שסופק.
-5. אם אין שתי אמירות מפורשות, אין לפרסם סתירה.
-6. אין להסתמך על זיכרון כללי או ידע חיצוני.
-7. יש לבחור רק נושא הקשור ישירות לחדשות האקטואליות.
-8. אם אין ממצא משמעותי ומבוסס, יש להחזיר publish=false.
-9. אין ליצור קטע רק כדי למלא את השלוחה.
-10. הקטע צריך להיות קצר, חד, מעניין וברור להקראה,
-    באורך של כדקה לכל היותר.
-
-החזר JSON בלבד במבנה הבא:
-
-{{
-  "publish": true,
-  "headline": "כותרת קצרה",
-  "current_quote": "ציטוט מדויק מהמקורות",
-  "previous_quote": "ציטוט מדויק מהמקורות",
-  "explanation": "הסבר עובדתי קצר על הפער",
-  "sources": ["קישור מקור ראשון", "קישור מקור שני"]
-}}
-
-אם אין ממצא מתאים, החזר:
-
-{{
-  "publish": false
-}}
-
-החדשות והמקורות:
-{raw_text}
-"""
-
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=prompt
-        )
-
-        if not response.text:
-            print("Gemini returned empty truth segment.")
+        if not result:
+            print("Truth segment: no verified material today. Nothing uploaded.")
             return
 
-        result_text = response.text.strip()
-        result_text = re.sub(r"^```(?:json)?\s*", "", result_text)
-        result_text = re.sub(r"\s*```$", "", result_text)
+        final_text, urls = result
+        print("Truth segment text:\n" + final_text)
+        print("Truth segment sources: " + ", ".join(urls))
 
-        result = json.loads(result_text)
-
-        if not result.get("publish"):
-            print("No sufficiently verified finding. Nothing uploaded.")
+        if dry_run:
+            print("Truth segment dry run - nothing uploaded.")
             return
-
-        current_quote = result.get("current_quote", "").strip()
-        previous_quote = result.get("previous_quote", "").strip()
-        explanation = result.get("explanation", "").strip()
-        headline = result.get("headline", "").strip()
-        selected_sources = result.get("sources", [])
-
-        # אימות שהציטוטים והמקורות אכן נמצאים בחומר שנאסף
-        if (
-            len(current_quote) < 15
-            or len(previous_quote) < 15
-            or current_quote not in raw_text
-            or previous_quote not in raw_text
-            or len(set(selected_sources)) < 2
-            or any(source not in raw_text for source in selected_sources)
-            or not explanation
-            or not headline
-        ):
-            print("Truth segment failed source verification. Nothing uploaded.")
-            return
-
-        final_text = (
-            "האמת שמאחורי הפוליטיקה.\n\n"
-            f"{headline}.\n\n"
-            f"ההתבטאות שפורסמה כעת: {current_quote}.\n\n"
-            f"ומנגד, בהתבטאות קודמת נאמר: {previous_quote}.\n\n"
-            f"{explanation}\n\n"
-            "אנחנו נמשיך לבדוק את העובדות שמאחורי הכותרות."
-        )
 
         # יצירת קובץ שמע
-        mp3_name = "truth_segment.mp3"
-        wav_name = "truth_segment.wav"
-
         asyncio.run(create_tts(final_text, mp3_name))
 
         audio = AudioSegment.from_mp3(mp3_name)
@@ -453,10 +691,11 @@ def run_truth_segment(now_il):
         if upload_data.get("responseStatus") != "OK":
             raise RuntimeError(f"Yemot upload failed: {upload_data}")
 
-        # סימון שהתהליך כבר בוצע היום
+        # סימון שהתהליך כבר בוצע היום. בקובץ נשמרים גם הטקסט והמקורות (לתיעוד).
+        marker_content = final_text + "\n\n" + "\n".join(urls)
         marker_response = requests.post(
             upload_url,
-            files={"file": (marker_name, date_tag.encode("utf-8"))},
+            files={"file": (marker_name, marker_content.encode("utf-8"))},
             data={
                 "token": token,
                 "path": f"ivr2:/2/{marker_name}"
@@ -472,9 +711,463 @@ def run_truth_segment(now_il):
         print(f"Truth segment failed: {e}")
 
     finally:
-        for filename in ["truth_segment.mp3", "truth_segment.wav"]:
+        for filename in [mp3_name, wav_name]:
             if os.path.exists(filename):
                 os.remove(filename)
+
+
+# ===========================
+# סקר שבועי (שלוחה 3) והימור שבועי (שלוחה 4)
+# ===========================
+# כל עוד POLLS_LIVE = False הקוד רק מציג בלוג מה היה עושה, ולא משנה כלום בימות המשיח.
+# אחרי שבדקת בלוג שהכל נראה תקין, שנה ל-True.
+POLLS_LIVE = False
+
+# כמה סקרים/הימורים פעילים בכל שלוחה (הישנים יוסרו מהרשימה, התיקיות שלהם נשארות)
+POLLS_KEEP_ACTIVE = 3
+
+POLLS_MODEL = "gemini-3.5-flash-lite"
+
+# שם תיקיית הסקר = קידומת + מספר. אצלך התיקיות נקראות 1, 2, 3... לכן הקידומת ריקה.
+POLLS_FOLDER_PREFIX = ""
+POLL_EXT = "3"   # שלוחת הסקרים
+BET_EXT = "4"    # שלוחת ההימורים
+
+YEMOT_API = "https://www.call2all.co.il/ym/api/"
+
+POLL_HEADLINE_SOURCES = TRUTH_HEADLINE_SOURCES + [
+    "https://news.google.com/rss/search?q=חדשות+היום&hl=he&gl=IL&ceid=IL:he",
+    "https://news.google.com/rss/search?q=ביטחון+מדיניות&hl=he&gl=IL&ceid=IL:he",
+    "https://news.google.com/rss/search?q=חברה+כלכלה&hl=he&gl=IL&ceid=IL:he",
+]
+
+# הימור לא יעסוק בפגיעה בבני אדם
+BET_BANNED_WORDS = [
+    "הרוג", "הרוגים", "נרצח", "יירצח", "ירצח", "ייהרג", "פיגוע",
+    "מוות", "נפגעים", "אשפוז", "מחלה",
+]
+
+POLL_PROMPT = """
+אתה עורך סקרים והימורי ניבוי (ללא כסף) לקו חדשות טלפוני בעברית. התאריך היום: __TODAY__.
+
+להלן כותרות מהשבוע האחרון:
+__HEADLINES__
+
+השתמש בחיפוש באינטרנט כדי לבדוק מהם הנושאים המדוברים ביותר בישראל בשבעת הימים האחרונים,
+ואיזה מהם עדיין אקטואלי היום.
+
+צור שני פריטים, בשני נושאים שונים:
+
+1. poll - סקר דעות: שאלה על נושא ציבורי אקטואלי, למשל "האם אתה תומך ב...".
+   שלוש אפשרויות תשובה ניטרליות ומאוזנות (למשל תומך, מתנגד, אין לי דעה, או שלוש עמדות שונות).
+
+2. bet - הימור ניבוי (בלי כסף): שאלה על אירוע עתידי שעדיין לא קרה והתוצאה שלו אינה ידועה היום.
+   שלוש אפשרויות שאינן חופפות ומכסות את כל התוצאות האפשריות.
+   בדוק בחיפוש שהאירוע עדיין לא התרחש ושהנושא עדיין רלוונטי היום.
+   אסור הימור על אירוע שכבר קרה או שכבר הוכרע.
+
+כללים:
+- ניסוח ניטרלי, בלי מילים טעונות ובלי להכריע מראש.
+- שאלה קצרה (עד 30 מילים), וכל אפשרות עד 10 מילים.
+- אסור לשאול על אשמתו של אדם בשמו.
+- בהימור: לא על פגיעה בבני אדם, הרוגים, פיגועים, מחלות או מוות של אדם. בלי כסף ובלי פרסים.
+- הימנע מנושאי בידור, ספורט מקצועי, סמים, הימורים ורצח.
+- אם אין נושא מתאים לאחד מהפריטים, החזר null באותו שדה.
+- בהימור חובה evidence_url: כתובת של כתבה מהימים האחרונים שמראה שהאירוע עדיין לא התרחש,
+  ו-evidence_summary: משפט קצר שמסביר זאת.
+
+החזר JSON בלבד, בלי טקסט נוסף ובלי גדרות קוד, במבנה הבא:
+{
+  "poll": {"question": "שאלה", "options": ["אפשרות ראשונה", "אפשרות שנייה", "אפשרות שלישית"]},
+  "bet": {"question": "שאלה", "options": ["אפשרות ראשונה", "אפשרות שנייה", "אפשרות שלישית"],
+          "evidence_url": "https://...", "evidence_summary": "משפט קצר"}
+}
+"""
+
+
+def collect_week_headlines(now_il):
+    """אוסף כותרות מ-8 הימים האחרונים כדי שהמודל יבחר נושאים."""
+    headlines = []
+    seen_titles = set()
+
+    for source in POLL_HEADLINE_SOURCES:
+        try:
+            feed = feedparser.parse(source, agent=USER_AGENT)
+        except Exception as e:
+            print(f"Poll RSS error: {e}")
+            continue
+
+        for item in feed.entries[:30]:
+            if hasattr(item, "published_parsed") and item.published_parsed:
+                published = datetime(*item.published_parsed[:6], tzinfo=timezone.utc).astimezone(TIMEZONE)
+                if (now_il - published).total_seconds() > 8 * 24 * 3600:
+                    continue
+
+            title = getattr(item, "title", "").strip()
+            title = re.sub(r'<.*?>', '', title)
+            title = re.sub(r'\s*-\s*[^\-]+\s*$', '', title).strip()
+
+            if len(title) < 15 or title in seen_titles:
+                continue
+
+            seen_titles.add(title)
+            headlines.append(title)
+
+    return headlines[:80]
+
+
+def poll_research(client, headlines, now_il):
+    """שולח ל-Gemini (עם חיפוש באינטרנט) ומחזיר JSON עם סקר והימור."""
+    prompt = (
+        POLL_PROMPT
+        .replace("__TODAY__", now_il.strftime("%d.%m.%Y"))
+        .replace("__HEADLINES__", "\n".join(f"- {h}" for h in headlines))
+    )
+
+    retry_delays = [10, 30]
+    for attempt in range(len(retry_delays) + 1):
+        try:
+            response = client.models.generate_content(
+                model=POLLS_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    tools=[types.Tool(google_search=types.GoogleSearch())],
+                    temperature=0.3,
+                ),
+            )
+            data = parse_json_block(response.text)
+            if data:
+                return data
+            print("Poll research: could not read JSON from the model.")
+            return None
+        except Exception as e:
+            print(f"Poll research attempt {attempt + 1} failed: {e}")
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+
+    return None
+
+
+def validate_poll_item(item, now_il, is_bet):
+    """בודק שהסקר/ההימור תקינים. מחזיר {"question", "options"} או None."""
+    if not isinstance(item, dict):
+        return None
+
+    question = (item.get("question") or "").strip()
+    options = [str(o).strip().rstrip(".") for o in (item.get("options") or [])]
+
+    if not question or len(options) != 3 or any(not o for o in options):
+        print("Poll validate: need a question and exactly three options.")
+        return None
+    if len(set(options)) != 3:
+        print("Poll validate: options are not distinct.")
+        return None
+    if len(question.split()) > 40 or any(len(o.split()) > 14 for o in options):
+        print("Poll validate: text too long.")
+        return None
+
+    all_text = question + " " + " ".join(options)
+    if has_banned_words(all_text):
+        print("Poll validate: banned word found.")
+        return None
+
+    if is_bet:
+        if any(word in all_text for word in BET_BANNED_WORDS):
+            print("Bet validate: topic involves harm to people.")
+            return None
+
+        url = (item.get("evidence_url") or "").strip()
+        if not url.startswith("http"):
+            print("Bet validate: no evidence URL.")
+            return None
+
+        page_text, pub_date = fetch_truth_page(url)
+        if not page_text or not is_recent(pub_date, now_il.date()):
+            print("Bet validate: evidence page missing or not recent.")
+            return None
+
+    return {"question": question, "options": options}
+
+
+def build_poll_audio_texts(item):
+    """הטקסטים לארבעת קובצי השמע: Q (שאלה + כל האפשרויות), ו-A, B, C (כל אפשרות לבד)."""
+    question = item["question"].strip()
+    if question[-1] not in "?.!":
+        question += "?"
+    o = item["options"]
+    spoken = (
+        f"{question} לאפשרות {o[0]} הקש 1. "
+        f"לאפשרות {o[1]} הקש 2. "
+        f"לאפשרות {o[2]} הקש 3."
+    )
+    return {"Q": spoken, "A": o[0], "B": o[1], "C": o[2]}
+
+
+def yemot_list_names(token, path):
+    """רשימת שמות הקבצים והתיקיות בשלוחה."""
+    try:
+        res = requests.post(
+            YEMOT_API + "GetIVR2Dir",
+            data={"token": token, "path": path},
+            timeout=30
+        ).json()
+    except Exception as e:
+        print(f"Yemot list error for {path}: {e}")
+        return []
+
+    names = []
+    if isinstance(res, dict):
+        for value in res.values():
+            if isinstance(value, list):
+                for entry in value:
+                    if isinstance(entry, dict) and entry.get("name"):
+                        names.append(str(entry["name"]))
+                    elif isinstance(entry, str):
+                        names.append(entry)
+    return names
+
+
+def yemot_download_text(token, path):
+    try:
+        r = requests.get(
+            YEMOT_API + "DownloadFile",
+            params={"token": token, "path": path},
+            timeout=30
+        )
+        if r.status_code != 200:
+            print(f"Yemot download status {r.status_code} for {path}")
+            return None
+        text = r.content.decode("utf-8", errors="ignore")
+        if text.lstrip().startswith("{") and '"responseStatus"' in text[:300]:
+            print(f"Yemot download error for {path}: {text[:200]}")
+            return None
+        return text
+    except Exception as e:
+        print(f"Yemot download error for {path}: {e}")
+        return None
+
+
+def yemot_upload_bytes(token, path, filename, content, convert_audio=False):
+    data = {"token": token, "path": path}
+    if convert_audio:
+        data["convertAudio"] = "1"
+    try:
+        r = requests.post(
+            YEMOT_API + "UploadFile",
+            files={"file": (filename, content)},
+            data=data,
+            timeout=60
+        )
+        res = r.json()
+        if res.get("responseStatus") == "OK":
+            return True
+        print(f"Yemot upload failed for {path}: {res}")
+    except Exception as e:
+        print(f"Yemot upload error for {path}: {e}")
+    return False
+
+
+def yemot_create_dir(token, path):
+    try:
+        r = requests.get(
+            YEMOT_API + "CreateIVR2Dir",
+            params={"token": token, "path": path},
+            timeout=30
+        )
+        print(f"CreateIVR2Dir {path}: {r.text[:200]}")
+    except Exception as e:
+        print(f"CreateIVR2Dir error for {path}: {e}")
+
+
+def tts_to_wav_bytes(text, tag):
+    mp3_name = f"poll_{tag}.mp3"
+    wav_name = f"poll_{tag}.wav"
+    try:
+        asyncio.run(create_tts(text, mp3_name))
+        audio = AudioSegment.from_mp3(mp3_name)
+        audio = audio.set_frame_rate(8000).set_channels(1).set_sample_width(2)
+        audio.export(wav_name, format="wav")
+        with open(wav_name, "rb") as f:
+            return f.read()
+    finally:
+        for filename in (mp3_name, wav_name):
+            if os.path.exists(filename):
+                os.remove(filename)
+
+
+def build_new_ini(ini_text, new_n, keep_active):
+    """מוסיף את שאלה מספר new_n ל-ext.ini של שלוחת הסקר. מחזיר טקסט חדש או None."""
+    newline = "\r\n" if "\r\n" in ini_text else "\n"
+    lines = ini_text.splitlines()
+
+    numbers_idx = None
+    old_numbers = []
+    for i, line in enumerate(lines):
+        m = re.match(r'^\s*seker_questions_numbers\s*=\s*(.*?)\s*$', line)
+        if m:
+            numbers_idx = i
+            old_numbers = [x.strip() for x in m.group(1).split(".") if x.strip()]
+            break
+
+    if numbers_idx is None:
+        print("ext.ini: seker_questions_numbers line not found.")
+        return None
+
+    new_numbers = old_numbers + [str(new_n)]
+    if keep_active and len(new_numbers) > keep_active:
+        new_numbers = new_numbers[-keep_active:]
+
+    out = list(lines)
+    out[numbers_idx] = "seker_questions_numbers=" + ".".join(new_numbers)
+
+    # שכפול ההגדרות של השאלה האחרונה הקיימת (Q2_... הופך ל-Q3_...)
+    digits = [int(x) for x in old_numbers if x.isdigit()]
+    clone = []
+    if digits:
+        prev = max(digits)
+        for line in lines:
+            m = re.match(rf'^\s*Q{prev}_(.+)$', line)
+            if m:
+                clone.append(f"Q{new_n}_{m.group(1)}")
+    if not clone:
+        clone = [f"Q{new_n}_key_ok=123"]
+
+    insert_at = len(out)
+    for i, line in enumerate(out):
+        if re.match(r'^\s*Q\d+_', line):
+            insert_at = i + 1
+    out[insert_at:insert_at] = clone
+
+    return newline.join(out) + newline
+
+
+def publish_poll(token, ext, item, label, dry_run):
+    """יוצר תיקיית סקר חדשה בשלוחה, מעלה 4 קבצי שמע ומעדכן את ext.ini."""
+    names = yemot_list_names(token, f"ivr2:/{ext}/") if token else []
+    ini_path = f"ivr2:/{ext}/ext.ini"
+    ini_text = yemot_download_text(token, ini_path) if token else None
+
+    if not ini_text or "seker_questions" not in ini_text:
+        print(f"{label}: could not read a seker_questions ext.ini in extension {ext}. Skipping.")
+        return False
+
+    existing_numbers = []
+    for name in names:
+        m = re.match(rf'^{re.escape(POLLS_FOLDER_PREFIX)}(\d+)$', name)
+        if m:
+            existing_numbers.append(int(m.group(1)))
+    m = re.search(r'seker_questions_numbers\s*=\s*([\d.]*)', ini_text)
+    if m:
+        existing_numbers += [int(x) for x in m.group(1).split(".") if x.isdigit()]
+
+    new_n = (max(existing_numbers) if existing_numbers else 0) + 1
+    folder_name = f"{POLLS_FOLDER_PREFIX}{new_n}"
+    new_ini = build_new_ini(ini_text, new_n, POLLS_KEEP_ACTIVE)
+    if new_ini is None:
+        return False
+
+    texts = build_poll_audio_texts(item)
+
+    print(f"--- {label}: extension {ext}, new folder {folder_name} ---")
+    for key in ("Q", "A", "B", "C"):
+        print(f"{key}.wav: {texts[key]}")
+    print("ext.ini before:\n" + ini_text)
+    print("ext.ini after:\n" + new_ini)
+
+    if dry_run:
+        print(f"{label}: dry run - nothing was changed in Yemot.")
+        return True
+
+    yemot_create_dir(token, f"ivr2:/{ext}/{folder_name}")
+
+    for key in ("Q", "A", "B", "C"):
+        wav_bytes = tts_to_wav_bytes(texts[key], f"{ext}_{key}")
+        ok = yemot_upload_bytes(
+            token, f"ivr2:/{ext}/{folder_name}/{key}.wav", f"{key}.wav", wav_bytes, convert_audio=True
+        )
+        if not ok:
+            print(f"{label}: failed to upload {key}.wav - stopping before changing ext.ini.")
+            return False
+
+    # גיבוי ext.ini, עדכון, ובדיקה שהעדכון נקלט
+    yemot_upload_bytes(token, f"ivr2:/{ext}/ext_backup.txt", "ext_backup.txt", ini_text.encode("utf-8"))
+
+    if not yemot_upload_bytes(token, ini_path, "ext.ini", new_ini.encode("utf-8")):
+        print(f"{label}: failed to update ext.ini.")
+        return False
+
+    check = yemot_download_text(token, ini_path)
+    if check is None or check.replace("\r\n", "\n").strip() != new_ini.replace("\r\n", "\n").strip():
+        print(f"{label}: ext.ini check failed - restoring the previous version.")
+        yemot_upload_bytes(token, ini_path, "ext.ini", ini_text.encode("utf-8"))
+        return False
+
+    print(f"{label}: published as {folder_name} in extension {ext}.")
+    return True
+
+
+def run_weekly_polls(now_il, state):
+    """כל יום ראשון ב-19:00: סקר לשלוחה 3 והימור לשלוחה 4, מנושאי השבוע."""
+    force = os.environ.get("POLLS_FORCE") == "1"
+
+    if not force and not (now_il.weekday() == 6 and now_il.hour == 19):
+        return
+
+    token = os.environ.get("YEMOT_TOKEN", "")
+    api_key = os.environ.get("GEMINI_API_KEY", "")
+    if not api_key:
+        print("Polls skipped: missing GEMINI_API_KEY.")
+        return
+
+    dry_run = not POLLS_LIVE
+    if not dry_run and not token:
+        print("Polls skipped: missing YEMOT_TOKEN.")
+        return
+
+    week_key = now_il.strftime("%G-W%V")
+    if POLLS_LIVE and state.get("last_poll_week") == week_key:
+        print("Weekly polls already published this week.")
+        return
+
+    try:
+        headlines = collect_week_headlines(now_il)
+        if len(headlines) < 10:
+            print("Polls: not enough headlines.")
+            return
+
+        client = genai.Client(api_key=api_key)
+        data = poll_research(client, headlines, now_il)
+        if not data:
+            print("Polls: no data from the model.")
+            return
+
+        poll = validate_poll_item(data.get("poll"), now_il, is_bet=False)
+        bet = validate_poll_item(data.get("bet"), now_il, is_bet=True)
+
+        published_any = False
+
+        if poll:
+            try:
+                published_any = publish_poll(token, POLL_EXT, poll, "Poll", dry_run) or published_any
+            except Exception as e:
+                print(f"Poll publish failed: {e}")
+        else:
+            print("Polls: no valid poll this week.")
+
+        if bet:
+            try:
+                published_any = publish_poll(token, BET_EXT, bet, "Bet", dry_run) or published_any
+            except Exception as e:
+                print(f"Bet publish failed: {e}")
+        else:
+            print("Polls: no valid bet this week.")
+
+        if published_any and POLLS_LIVE:
+            state["last_poll_week"] = week_key
+            save_state(state)
+
+    except Exception as e:
+        print(f"Weekly polls failed: {e}")
 
 
 def main():
@@ -516,6 +1209,9 @@ def main():
 
     # קטע יומי: האמת שמאחורי הפוליטיקה
     run_truth_segment(now_il)
+
+    # סקר שבועי והימור שבועי (ימי ראשון ב-19:00)
+    run_weekly_polls(now_il, state)
     
     for folder, category in categories.items():
         # בדיקה אם השלוחה מתוכננת לרוץ בשעה הנוכחית
