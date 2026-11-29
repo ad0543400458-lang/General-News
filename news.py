@@ -29,71 +29,35 @@ from zmanim.util.geo_location import GeoLocation
 from zmanim.zmanim_calendar import ZmanimCalendar
 from datetime import timedelta
 
+GEO_LOCATION = GeoLocation(
+    "Jerusalem", 31.778, 35.235, "Asia/Jerusalem", elevation=800
+)
+
+def get_sunset(day):
+    """שעת השקיעה בירושלים לתאריך נתון, תמיד בשעון ישראל."""
+    cal = ZmanimCalendar(geo_location=GEO_LOCATION)
+    cal.date = day
+    sunset = cal.sunset()
+    if sunset.tzinfo is None:
+        sunset = TIMEZONE.localize(sunset)
+    return sunset.astimezone(TIMEZONE)
+
 def is_shabbat_time(now_il):
+    """True מהדלקת נרות בשישי ועד צאת השבת בשבת בערב."""
     weekday = now_il.weekday()
 
-    if weekday not in [4, 5, 6]:
+    if weekday == 4:      # שישי
+        friday = now_il.date()
+    elif weekday == 5:    # שבת
+        friday = now_il.date() - timedelta(days=1)
+    else:
         return False
 
-    geo_location = GeoLocation(
-        "Jerusalem",
-        31.778,
-        35.235,
-        "Asia/Jerusalem",
-        elevation=800
-    )
+    start = get_sunset(friday) - timedelta(minutes=40)
+    end = get_sunset(friday + timedelta(days=1)) + timedelta(minutes=50)
+    print(f"Shabbat window: {start:%a %H:%M} - {end:%a %H:%M}")
+    return start <= now_il < end
 
-    zmanim_cal = ZmanimCalendar(geo_location=geo_location)
-
-    if weekday == 4:
-        zmanim_cal.date = now_il.date()
-        sunset = zmanim_cal.sunset()
-
-        if sunset:
-            candle_lighting = sunset.astimezone(TIMEZONE) - timedelta(minutes=40)
-            if now_il >= candle_lighting:
-                return True
-
-    elif weekday == 5:
-        return True
-
-    elif weekday == 6:
-        yesterday = now_il.date() - timedelta(days=1)
-        zmanim_cal.date = yesterday
-        sunset = zmanim_cal.sunset()
-
-        if sunset:
-            tzeit_shabbat = sunset.astimezone(TIMEZONE) + timedelta(minutes=50)
-            if now_il <= tzeit_shabbat:
-                return True
-
-    return False
-
-    zmanim_cal = ZmanimCalendar(geo_location=geo_location)
-
-    if weekday == 4:  # יום שישי
-        zmanim_cal.date = now_il.date()
-        sunset = zmanim_cal.sunset()
-
-        if sunset:
-            candle_lighting = sunset.astimezone(TIMEZONE) - timedelta(minutes=40)
-            if now_il >= candle_lighting:
-                return True
-
-    elif weekday == 5:  # שבת
-        return True
-
-    elif weekday == 6:  # מוצאי שבת
-        yesterday = now_il.date() - timedelta(days=1)
-        zmanim_cal.date = yesterday
-        sunset = zmanim_cal.sunset()
-
-        if sunset:
-            tzeit_shabbat = sunset.astimezone(TIMEZONE) + timedelta(minutes=50)
-            if now_il <= tzeit_shabbat:
-                return True
-
-    return False   
 # ===========================
 # ניהול היסטוריה
 # ===========================
@@ -113,6 +77,24 @@ def save_history(history_list):
             json.dump(history_list[-5000:], f, ensure_ascii=False, indent=2)
     except Exception as e:
         print(f"Error saving history file: {e}")
+
+STATE_FILE = 'state.json'
+
+def load_state():
+    if os.path.exists(STATE_FILE):
+        try:
+            with open(STATE_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"Error loading state file: {e}")
+    return {}
+
+def save_state(state):
+    try:
+        with open(STATE_FILE, 'w', encoding='utf-8') as f:
+            json.dump(state, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"Error saving state file: {e}")
 
 def clean_text_for_tts(text):
     text = re.sub(r'&+', ' ', text)
@@ -517,12 +499,22 @@ def main():
         0: 17 * 3600   # מהדורת חצות
     }
 
-# אם זו השבת - עוצרים לחלוטין את הריצה של כל השלוחות הרגילות
+    state = load_state()
+
+    # אם זו השבת - עוצרים את הריצה, ורושמים שדילגנו
     if is_shabbat_time(now_il):
         print("Shabbat mode active - skipping regular news run.")
+        state["skipped_for_shabbat"] = True
+        save_state(state)
         return
 
-         # קטע יומי: האמת שמאחורי הפוליטיקה
+    # האם זו המהדורה הראשונה אחרי שבת?
+    first_after_shabbat = state.get("skipped_for_shabbat", False)
+
+    # האם זו המהדורה האחרונה לפני שבת? (בעוד שעה כבר שבת)
+    last_before_shabbat = is_shabbat_time(now_il + timedelta(hours=1))
+
+    # קטע יומי: האמת שמאחורי הפוליטיקה
     run_truth_segment(now_il)
     
     for folder, category in categories.items():
@@ -535,12 +527,22 @@ def main():
         
 
         raw_items = []
+        new_fingerprints = []
         seen = set()
         keywords = category.get("keywords", [])
 
         # קביעת טווח זמנים לאיסוף ידיעות
         if str(folder) == "1":
             max_age = extended_windows_folder_1.get(now_il.hour, 3600)
+
+            # המהדורה הראשונה אחרי שבת: אוספים מאז המהדורה האחרונה שעלתה
+            if first_after_shabbat and state.get("last_edition_ts"):
+                try:
+                    last_ts = datetime.fromisoformat(state["last_edition_ts"])
+                    gap = (now_il - last_ts).total_seconds()
+                    max_age = max(max_age, min(gap, 36 * 3600))
+                except Exception as e:
+                    print(f"Could not read last edition time: {e}")
         else:
             max_age = category.get("max_age_seconds", 21600)
 
@@ -609,8 +611,7 @@ def main():
                 seen.add(fingerprint)
 
                 if not is_extended_edition:
-                    old_news.append(fingerprint)
-                    old_news_set.add(fingerprint)
+                    new_fingerprints.append(fingerprint)
 
                 raw_items.append({
                     "time_obj": israel_time,
@@ -631,7 +632,9 @@ def main():
                 raw_news_text,
                 folder,
                 current_hour=now_il.hour,
-                TIMEZONE=TIMEZONE
+                TIMEZONE=TIMEZONE,
+                first_after_shabbat=(first_after_shabbat and str(folder) == "1"),
+                last_before_shabbat=last_before_shabbat
             )
         except Exception as e:
             print(f"AI editing failed for folder {folder}: {e}")
@@ -642,44 +645,77 @@ def main():
             print(f"AI returned no valid edition for folder {folder}. Skipping upload.")
             continue
 
-        # יצירת הקובץ הקולי
+        # יצירת הקובץ הקולי + העלאה לימות המשיח.
+        # הידיעות יסומנו כ"נשמעו" רק אם הכל הצליח.
         mp3_name = f"news_{folder}.mp3"
         wav_name = f"news_{folder}.wav"
-
-        asyncio.run(create_tts(full_edition_text.strip(), mp3_name))
-
-        audio = AudioSegment.from_mp3(mp3_name)
-        audio = audio.set_frame_rate(8000).set_channels(1).set_sample_width(2)
-        audio.export(wav_name, format="wav")
-
-        # העלאה לימות המשיח
-        token = os.environ.get("YEMOT_TOKEN", "")
-        url = "https://www.call2all.co.il/ym/api/UploadFile"
-        list_url = "https://www.call2all.co.il/ym/api/GetIVR2Dir"
+        upload_ok = False
 
         try:
-            res = requests.post(list_url, data={"token": token, "path": f"ivr2:/{folder}/"}).json()
+            asyncio.run(create_tts(full_edition_text.strip(), mp3_name))
+
+            audio = AudioSegment.from_mp3(mp3_name)
+            audio = audio.set_frame_rate(8000).set_channels(1).set_sample_width(2)
+            audio.export(wav_name, format="wav")
+
+            token = os.environ.get("YEMOT_TOKEN", "")
+            url = "https://www.call2all.co.il/ym/api/UploadFile"
+            list_url = "https://www.call2all.co.il/ym/api/GetIVR2Dir"
+
+            res = requests.post(
+                list_url,
+                data={"token": token, "path": f"ivr2:/{folder}/"},
+                timeout=30
+            ).json()
+
             max_number = 0
             for file in res.get("files", []):
                 num_match = re.findall(r'\d+', file.get("name", ""))
                 if num_match:
                     max_number = max(max_number, int(num_match[0]))
-            
+
             new_number = str(max_number + 1).zfill(3)
 
             with open(wav_name, "rb") as f:
-                upload_res = requests.post(url, files={"file": f}, data={
-                    "token": token,
-                    "path": f"ivr2:/{folder}/{new_number}.wav",
-                    "convertAudio": "1"
-                })
-                print(f"Uploaded to folder {folder}/{new_number}.wav: Status {upload_res.status_code}")
-        except Exception as e:
-            print(f"Error uploading file to Yemot: {e}")
+                upload_res = requests.post(
+                    url,
+                    files={"file": f},
+                    data={
+                        "token": token,
+                        "path": f"ivr2:/{folder}/{new_number}.wav",
+                        "convertAudio": "1"
+                    },
+                    timeout=60
+                )
 
-        # ניקוי קבצים זמניים
-        if os.path.exists(wav_name): os.remove(wav_name)
-        if os.path.exists(mp3_name): os.remove(mp3_name)
+            upload_data = upload_res.json()
+            if upload_data.get("responseStatus") == "OK":
+                upload_ok = True
+                print(f"Uploaded to folder {folder}/{new_number}.wav: OK")
+            else:
+                print(f"Yemot upload failed for folder {folder}: {upload_data}")
+
+        except Exception as e:
+            print(f"Error creating/uploading audio for folder {folder}: {e}")
+
+        finally:
+            for tmp_file in (wav_name, mp3_name):
+                if os.path.exists(tmp_file):
+                    os.remove(tmp_file)
+
+        if not upload_ok:
+            continue
+
+        # ההעלאה הצליחה - עכשיו מסמנים את הידיעות כנשמעו ושומרים
+        old_news.extend(new_fingerprints)
+        old_news_set.update(new_fingerprints)
+        save_history(old_news)
+
+        # מהדורה 1 עלתה: מאפסים את דגל השבת ושומרים מתי עלתה
+        if str(folder) == "1":
+            state["skipped_for_shabbat"] = False
+            state["last_edition_ts"] = now_il.isoformat()
+            save_state(state)
 
     save_history(old_news)
     print("Execution completed successfully.")
