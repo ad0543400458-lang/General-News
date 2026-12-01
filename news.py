@@ -1685,5 +1685,451 @@ def main():
     save_history(old_news)
     print("Execution completed successfully.")
 
+from urllib.parse import urlparse
+
+# ==================================================
+# מקורות נוספים
+# ==================================================
+def gnews(query):
+    return ("https://news.google.com/rss/search?q=" + query.replace(" ", "+")
+            + "&hl=he&gl=IL&ceid=IL:he")
+
+
+INN = "https://www.inn.co.il/Rss.aspx"
+YNET_FLASH = "https://www.ynet.co.il/Integration/StoryRss1854.xml"
+GLOBES_HOME = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=2"
+GLOBES_ISRAEL = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=9917"
+GLOBES_REALESTATE = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=607"
+JERUSALEM_WEATHER = "https://www.02ws.co.il/rss_forecast.php?lang=1"
+
+EXTRA_SOURCES = {
+    "1": [INN, YNET_FLASH, GLOBES_ISRAEL,
+          gnews("site:bhol.co.il when:1d"), gnews("site:kikar.co.il when:1d"),
+          gnews("site:israelhayom.co.il when:1d"), gnews("site:jdn.co.il when:1d")],
+    "5": [JERUSALEM_WEATHER, gnews("השירות המטאורולוגי when:1d"),
+          gnews("תחזית site:inn.co.il when:1d"), gnews("מזג אוויר site:kipa.co.il when:1d")],
+    "6": [INN, YNET_FLASH, gnews("נתיבי ישראל חסימה when:1d"), gnews("רכבת ישראל when:1d"),
+          gnews("הרכבת הקלה when:1d"), gnews("משרד התחבורה when:1d"),
+          gnews("נתיבי איילון when:1d")],
+    "7": [GLOBES_REALESTATE, GLOBES_HOME, gnews("מחירי הדירות ירידה when:2d"),
+          gnews("הלמס מחירי הדירות when:7d"), gnews("מחיר למשתכן when:2d")],
+    "8": [gnews('"רמת שלמה" when:2d'), gnews('"רמת שלמה" site:bhol.co.il'),
+          gnews('"רמת שלמה" site:kikar.co.il'), gnews('"רמת שלמה" site:jerusalem.muni.il'),
+          gnews("שדרות גולדה מאיר ירושלים when:2d")],
+}
+
+# בשלוחות 5-8 מתקבלות ידיעות רק מהאתרים האלה. אפשר להוסיף או להוריד.
+TRUSTED_DOMAINS = [
+    "gov.il", "muni.il", "ims.gov.il", "02ws.co.il", "kan.org.il", "ynet.co.il", "walla.co.il",
+    "maariv.co.il", "israelhayom.co.il", "inn.co.il", "srugim.co.il", "kipa.co.il", "mako.co.il",
+    "n12.co.il", "13tv.co.il", "c14.co.il", "globes.co.il", "calcalist.co.il", "themarker.com",
+    "bizportal.co.il", "ice.co.il", "bhol.co.il", "kikar.co.il", "jdn.co.il",
+    "hm-news.co.il", "kolhair.co.il", "glz.co.il",
+]
+
+
+def is_trusted(entry):
+    source = entry.get("source") or {}
+    url = source.get("href") or entry.get("link", "")
+    host = (urlparse(url).hostname or "").lower()
+    return any(host == d or host.endswith("." + d) for d in TRUSTED_DOMAINS)
+
+
+# ==================================================
+# החלפת הפונקציות ב-news.py
+# ==================================================
+def apply(g):
+    requests = g["requests"]
+    feedparser = g["feedparser"]
+    TIMEZONE = g["TIMEZONE"]
+    API = g["YEMOT_API"]
+
+    for folder, urls in EXTRA_SOURCES.items():
+        current = g["categories"][folder]["sources"]
+        current_new = list(current) + [u for u in urls if u not in current]
+        g["categories"][folder]["sources"] = current_new
+
+    # ---------- קריאה וכתיבה של קבצי טקסט בימות ----------
+    original_download = g["yemot_download_text"]
+
+    def read_text(token, path):
+        try:
+            res = requests.get(API + "GetTextFile",
+                               params={"token": token, "what": path}, timeout=30).json()
+            if res.get("responseStatus") == "OK" and res.get("contents"):
+                return res["contents"]
+        except Exception as e:
+            print(f"GetTextFile error for {path}: {e}")
+        return original_download(token, path)
+
+    def write_text(token, path, text):
+        try:
+            res = requests.post(API + "UploadTextFile",
+                                data={"token": token, "what": path, "contents": text},
+                                timeout=30).json()
+            if res.get("responseStatus") == "OK":
+                return True
+            print(f"UploadTextFile failed for {path}: {res}")
+        except Exception as e:
+            print(f"UploadTextFile error for {path}: {e}")
+        return False
+
+    g["yemot_download_text"] = read_text
+
+    # ---------- שלוחה 2 ----------
+    normalize = g["normalize_for_match"]
+    title_words = {"ח", "כ", "חכ", "השר", "השרה", "שר", "הרב", "ראש", "הממשלה", "יו", "ר",
+                   "סגן", "עוד"}
+
+    def starts_with_speaker(text, speaker):
+        words = normalize(text).split()
+        while words and words[0] in title_words:
+            words = words[1:]
+        name = normalize(speaker).split()
+        while name and name[0] in title_words:
+            name = name[1:]
+        return bool(name) and words[:len(name)] == name and len(words) <= len(name) + 2
+
+    def verify_headline_quote(q, items_by_id):
+        try:
+            item = items_by_id.get(int(q.get("id")))
+        except (TypeError, ValueError, AttributeError):
+            item = None
+        if not item:
+            print("Truth verify: unknown headline id.")
+            return None
+        quote = (q.get("quote") or "").strip().strip('"\u201c\u201d\u05f4')
+        speaker = (q.get("speaker") or "").strip()
+        title = item["title"]
+        if not 3 <= len(quote.split()) <= 40 or len(speaker) < 2:
+            print(f"Truth verify: quote or speaker too short: {title}")
+            return None
+
+        quote_norm = normalize(quote)
+        ok = False
+        # תבנית "דובר: ציטוט"
+        if ":" in title:
+            before, after = title.split(":", 1)
+            ok = starts_with_speaker(before, speaker) and quote_norm in normalize(after)
+        # תבנית "ציטוט, אמר דובר" או "ציטוט - דובר"
+        if not ok:
+            m = re.match(r'^\s*["\u201c\u201e\u05f4](.+)["\u201d\u201c\u05f4]\s*[,\-\u2013|]\s*(?:כך\s+)?(?:אמר\s+|אמרה\s+)?(.+)$', title)
+            if m:
+                ok = quote_norm in normalize(m.group(1)) and starts_with_speaker(m.group(2), speaker)
+        if not ok:
+            print(f"Truth verify: attribution not clear in headline: {title}")
+            return None
+        return {"speaker": speaker, "quote": quote, "date": item["date"], "url": item["link"]}
+
+    g["verify_headline_quote"] = verify_headline_quote
+    g["TRUTH_HEADLINES_PROMPT"] = g["TRUTH_HEADLINES_PROMPT"] + """
+הבהרות שגוברות על האמור למעלה:
+- בחר רק כותרות בתבנית "שם הדובר: הציטוט", או "הציטוט" ואחריו שם הדובר. מרכאות אינן חובה בתבנית הראשונה.
+- בשדה speaker העתק את השם כפי שהוא בכותרת, גם אם זה שם משפחה בלבד. אל תשלים שם פרטי מידע שלך.
+- הציטוט באורך 3 מילים לפחות.
+"""
+
+    original_truth = g["run_truth_segment"]
+
+    def run_truth_segment(now_il):
+        forced = os.environ.get("TRUTH_FORCE") == "1"
+        if not forced and not 14 <= now_il.hour <= 22:
+            return
+        token = os.environ.get("YEMOT_TOKEN", "")
+        marker = read_text(token, f"ivr2:/2/truth_{now_il:%Y%m%d}.txt") if token else None
+        if marker and "האמת" in marker:
+            print("Truth segment already uploaded today.")
+            return
+        os.environ["TRUTH_FORCE"] = "1"
+        try:
+            original_truth(now_il)
+        finally:
+            if not forced:
+                os.environ.pop("TRUTH_FORCE", None)
+
+    g["run_truth_segment"] = run_truth_segment
+
+    # ---------- שלוחות 3 ו-4 ----------
+    original_validate = g["validate_poll_item"]
+
+    def is_done_all(now_il, state):
+        week = now_il.strftime("%G-W%V")
+        return state.get("done_poll") == week and state.get("done_bet") == week
+
+    def validate_poll_item(item, now_il, is_bet, headlines=None):
+        # מתקן העתקה לא מדויקת של כותרת הראיה (מקף בהתחלה, פיסוק)
+        if is_bet and isinstance(item, dict) and headlines:
+            wanted = normalize((item.get("evidence_headline") or "").lstrip("- "))
+            for h in headlines:
+                if wanted and normalize(h) == wanted:
+                    item = dict(item, evidence_headline=h)
+                    break
+        return original_validate(item, now_il, is_bet, headlines)
+
+    def run_weekly_polls(now_il, state):
+        if is_done_all(now_il, state):
+            return
+        # רץ בכל שעה במהלך השבוע (שני עד ראשון) עד שהסקר וההימור עלו
+        token = os.environ.get("YEMOT_TOKEN", "")
+        api_key = os.environ.get("GEMINI_API_KEY", "")
+        if not token or not api_key:
+            print("Polls skipped: missing YEMOT_TOKEN or GEMINI_API_KEY.")
+            return
+
+        week = now_il.strftime("%G-W%V")
+        pending = []
+        for key, ext, label in (("poll", g["POLL_EXT"], "Poll"), ("bet", g["BET_EXT"], "Bet")):
+            marker = f"ivr2:/{ext}/marker_{week}.txt"
+            # שני סימונים (בימות וב-state.json) כדי למנוע העלאה כפולה
+            if state.get(f"done_{key}") == week or (read_text(token, marker) or "").startswith("published"):
+                print(f"{label}: already published this week.")
+            else:
+                pending.append((key, ext, label, marker))
+        if not pending:
+            return
+
+        try:
+            headlines = g["collect_week_headlines"](now_il)
+            if len(headlines) < 10:
+                print("Polls: not enough headlines.")
+                return
+            client = g["genai"].Client(api_key=api_key)
+            data = g["poll_research"](client, headlines, now_il)
+            if not data:
+                print("Polls: no data from the model.")
+                return
+        except Exception as e:
+            print(f"Weekly polls failed: {e}")
+            return
+
+        for key, ext, label, marker in pending:
+            try:
+                item = validate_poll_item(data.get(key), now_il, key == "bet", headlines)
+                if not item:
+                    print(f"{label}: not valid, will try again next run.")
+                    continue
+                # בלי יכולת לשמור סימון לא מעלים, כדי שלא ייווצרו כפילויות בכל שעה
+                if g["POLLS_LIVE"] and (not write_text(token, marker, "pending")
+                                        or read_text(token, marker) is None):
+                    print(f"{label}: cannot save marker file in extension {ext}. Not publishing.")
+                    continue
+                if g["publish_poll"](token, ext, item, label, not g["POLLS_LIVE"]):
+                    if g["POLLS_LIVE"]:
+                        write_text(token, marker, "published")
+                        state[f"done_{key}"] = week
+                        g["save_state"](state)
+                else:
+                    print(f"{label}: publish failed, see messages above.")
+            except Exception as e:
+                print(f"{label} publish failed: {e}")
+
+    g["validate_poll_item"] = validate_poll_item
+    g["run_weekly_polls"] = run_weekly_polls
+
+    # ---------- איסוף הידיעות והעלאה ----------
+    g["main"] = lambda: upgraded_main(g)
+
+
+def build_ai_text(entry, source_url, published):
+    """הטקסט שנשלח לעורך: כותרת ותקציר מלאים, כולל פיסוק, שמות לועזיים ושעה."""
+    def clean(text):
+        text = re.sub(r'<[^>]+>', ' ', text or "")
+        text = text.replace("&nbsp;", " ").replace("&quot;", '"').replace("&#39;", "'")
+        return re.sub(r'\s+', ' ', text.replace("&amp;", "&")).strip()
+
+    title = clean(entry.get("title", ""))
+    if "news.google.com" in source_url:
+        # בגוגל חדשות התקציר הוא רק הכותרת ושם האתר
+        text = re.sub(r'\s+-\s+[^\-]{2,40}$', '', title)
+    else:
+        summary = clean(entry.get("summary", ""))[:900]
+        text = title + (". " + summary if summary and summary != title else "")
+    if "02ws.co.il" in source_url:
+        text = "תחזית לירושלים בלבד: " + text
+    return f"[{published:%d.%m %H:%M}] {text}"
+
+
+def upgraded_main(g):
+    """כמו main המקורי. ההבדלים: טקסט מלא לעורך, וסינון אתרים בשלוחות 5-8."""
+    TIMEZONE = g["TIMEZONE"]
+    feedparser = g["feedparser"]
+    requests = g["requests"]
+    clean_tts = g["clean_text_for_tts"]
+    is_shabbat_time = g["is_shabbat_time"]
+    save_state = g["save_state"]
+    save_history = g["save_history"]
+
+    old_news = g["load_history"]()
+    old_news_set = set(old_news)
+    now_il = datetime.now(TIMEZONE)
+
+    scheduled_hours = {"1": None, "5": [0, 7, 14, 19], "6": [0, 7, 14, 19],
+                       "7": [0, 7, 14, 19], "8": [0, 7, 14, 19]}
+    extended = {7: 7 * 3600, 14: 7 * 3600, 19: 5 * 3600, 0: 17 * 3600}
+
+    state = g["load_state"]()
+
+    if is_shabbat_time(now_il):
+        print("Shabbat mode active - skipping regular news run.")
+        state["skipped_for_shabbat"] = True
+        save_state(state)
+        return
+
+    first_after_shabbat = state.get("skipped_for_shabbat", False)
+    last_before_shabbat = is_shabbat_time(now_il + timedelta(hours=1))
+
+    g["run_truth_segment"](now_il)
+    g["run_weekly_polls"](now_il, state)
+
+    for folder, category in g["categories"].items():
+        allowed = scheduled_hours.get(str(folder))
+        if allowed is not None and now_il.hour not in allowed:
+            print(f"Skipping folder {folder} - not scheduled for hour {now_il.hour}")
+            continue
+
+        raw_items, new_fingerprints, seen = [], [], set()
+        keywords = category.get("keywords", [])
+
+        if str(folder) == "1":
+            max_age = extended.get(now_il.hour, 3600)
+            if first_after_shabbat and state.get("last_edition_ts"):
+                try:
+                    last_ts = datetime.fromisoformat(state["last_edition_ts"])
+                    gap = (now_il - last_ts).total_seconds()
+                    max_age = max(max_age, min(gap, 36 * 3600))
+                except Exception as e:
+                    print(f"Could not read last edition time: {e}")
+        else:
+            max_age = category.get("max_age_seconds", 21600)
+
+        for source in category["sources"]:
+            try:
+                feed = feedparser.parse(source, agent=g["USER_AGENT"])
+            except Exception as e:
+                print(f"Error parsing {source}: {e}")
+                continue
+            if not feed.entries and "news.google.com" not in source:
+                print(f"Warning: no entries from {source}")
+
+            for item in feed.entries[:30]:
+                if getattr(item, "published_parsed", None):
+                    published = datetime(*item.published_parsed[:6], tzinfo=timezone.utc)
+                    israel_time = published.astimezone(TIMEZONE)
+                else:
+                    israel_time = now_il
+
+                age = (now_il - israel_time).total_seconds()
+                if age > max_age or age < -300:
+                    continue
+
+                if str(folder) in ("5", "6", "7", "8") and not is_trusted(item):
+                    continue
+
+                # החישוב המקורי נשמר לצורך טביעת האצבע, כדי שההיסטוריה תישאר בתוקף
+                clean_title = re.sub(r'\s*-\s*[^\-]+\s*$', '', item.title.strip())
+                clean_title = re.sub(r'<.*?>|[A-Za-z]+', '', clean_title)
+                link = getattr(item, "link", "")
+                summary = getattr(item, "summary", getattr(item, "content", [{}])[0].get("value", ""))
+                summary = re.sub(r'<.*?>|[A-Za-z]+', '', summary)
+                title_fmt = clean_tts(clean_title)
+                summary_fmt = clean_tts(summary)
+                content = clean_tts(title_fmt if len(summary_fmt) < 15 else summary_fmt)
+                if not content or len(content) < 10:
+                    continue
+                if keywords and not any(k in content or k in clean_title for k in keywords):
+                    continue
+                words = re.findall(r'[\u0590-\u05FF]+', content)
+                if len(words) < 3:
+                    continue
+
+                fingerprint = hashlib.md5(
+                    f"{folder}_{link}_{''.join(words[:8])}".encode("utf-8")).hexdigest()
+
+                is_extended = str(folder) == "1" and now_il.hour in extended
+                if not is_extended and (fingerprint in seen or fingerprint in old_news_set):
+                    continue
+                seen.add(fingerprint)
+                if not is_extended:
+                    new_fingerprints.append(fingerprint)
+
+                raw_items.append({"time_obj": israel_time,
+                                  "news_content": build_ai_text(item, source, israel_time)})
+
+        if not raw_items:
+            print(f"No new items for folder {folder}")
+            continue
+
+        raw_items.sort(key=lambda x: x["time_obj"])
+        # "---" משמש כמפריד, לכן מוסר מתוך הידיעות עצמן
+        raw_text = "\n---\n".join(i["news_content"].replace("---", " ") for i in raw_items)
+
+        try:
+            print(f"Processing Folder {folder} ({category['name']}) with AI, {len(raw_items)} items...")
+            edition = g["edit_news_with_ai"](
+                raw_text, folder, current_hour=now_il.hour, TIMEZONE=TIMEZONE,
+                first_after_shabbat=(first_after_shabbat and str(folder) == "1"),
+                last_before_shabbat=last_before_shabbat)
+        except Exception as e:
+            print(f"AI editing failed for folder {folder}: {e}")
+            continue
+
+        if not edition or len(edition.strip()) < 40:
+            print(f"AI returned no valid edition for folder {folder}. Skipping upload.")
+            continue
+
+        mp3_name, wav_name = f"news_{folder}.mp3", f"news_{folder}.wav"
+        upload_ok = False
+        try:
+            asyncio.run(g["create_tts"](edition.strip(), mp3_name))
+            audio = g["AudioSegment"].from_mp3(mp3_name)
+            audio = audio.set_frame_rate(8000).set_channels(1).set_sample_width(2)
+            audio.export(wav_name, format="wav")
+
+            token = os.environ.get("YEMOT_TOKEN", "")
+            res = requests.post(g["YEMOT_API"] + "GetIVR2Dir",
+                                data={"token": token, "path": f"ivr2:/{folder}/"},
+                                timeout=30).json()
+            max_number = 0
+            for file in res.get("files", []):
+                found = re.findall(r'\d+', file.get("name", ""))
+                if found:
+                    max_number = max(max_number, int(found[0]))
+            new_number = str(max_number + 1).zfill(3)
+
+            with open(wav_name, "rb") as f:
+                upload = requests.post(
+                    g["YEMOT_API"] + "UploadFile", files={"file": f},
+                    data={"token": token, "path": f"ivr2:/{folder}/{new_number}.wav",
+                          "convertAudio": "1"},
+                    timeout=60).json()
+            if upload.get("responseStatus") == "OK":
+                upload_ok = True
+                print(f"Uploaded to folder {folder}/{new_number}.wav: OK")
+            else:
+                print(f"Yemot upload failed for folder {folder}: {upload}")
+        except Exception as e:
+            print(f"Error creating/uploading audio for folder {folder}: {e}")
+        finally:
+            for tmp in (wav_name, mp3_name):
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+
+        if not upload_ok:
+            continue
+
+        old_news.extend(new_fingerprints)
+        old_news_set.update(new_fingerprints)
+        save_history(old_news)
+
+        if str(folder) == "1":
+            state["skipped_for_shabbat"] = False
+            state["last_edition_ts"] = now_il.isoformat()
+            save_state(state)
+
+    save_history(old_news)
+    print("Execution completed successfully.")
+
+
 if __name__ == "__main__":
+    apply(globals())
     main()
