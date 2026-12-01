@@ -33,6 +33,79 @@ HOURS_HEBREW = {
 }
 
 
+FACTS_FILE = "facts.txt"  # קובץ לא חובה
+# עובדות לתיקון תפקידים, שורה לכל עובדה. לעדכן כשמשהו משתנה.
+BUILT_IN_FACTS = """
+גדי אייזנקוט עומד בראש מפלגת ישר, ולא בראש יש עתיד.
+"""
+FACT_MODEL = os.environ.get("FACT_MODEL", "gemini-3.5-flash-lite")
+
+
+# ==================================================
+# דיוק ופירוט (בשימוש ai_editor.py)
+# ==================================================
+def load_facts():
+    lines = BUILT_IN_FACTS.splitlines()
+    if os.path.exists(FACTS_FILE):
+        with open(FACTS_FILE, "r", encoding="utf-8-sig") as f:
+            lines += f.read().splitlines()
+    return "\n".join(x.strip() for x in lines if x.strip() and not x.strip().startswith("#"))
+
+
+def extra_rules(folder):
+    rules = """
+
+כללי דיוק ופירוט. כללים אלה גוברים על כל הוראה קודמת שסותרת אותם:
+א. אסור להוסיף רקע, הקשר, תפקיד או שיוך מפלגתי מהזיכרון שלך. רקע מותר רק אם הוא כתוב בידיעות שקיבלת.
+   עדיפה ידיעה קצרה ומדויקת על ידיעה ארוכה עם פרט שאינו בטקסט.
+ב. אסורים ניסוחים סתומים: "חבר כנסת מהליכוד", "אחד העיתונאים", "גורם בכיר", "עיתון בכיר בארצות הברית",
+   "המערכת הפוליטית סוערת". חפש בכל הידיעות את השם ואת הנושא, וכתוב מי אמר, מה אמר, על מה ולמי.
+ג. אם גם אחרי החיפוש אין בטקסט שם או נושא ברור, השמט את הידיעה. אם הטקסט עצמו מייחס לגורם עלום
+   אבל הפרטים ברורים ומשמעותיים, מותר לכתוב זאת ולומר שהשם לא פורסם.
+ד. תפקיד ושם מפלגה: רק כפי שכתוב בידיעות או ברשימת העובדות. אם אינך בטוח, כתוב את השם המלא בלבד, בלי תואר.
+ה. שמות מפלגות כגון "ישר" או "ביחד" הם שמות פרטיים. כתוב "מפלגת" לפניהם, ואל תחליף אחד באחר.
+"""
+    if str(folder).strip() in ("5", "6", "7", "8"):
+        rules += """ו. בשלוחה זו: רק מידע מאומת ורק על מה שקורה בארץ ישראל. השמט שמועות, "דיווח ראשוני", "לפי פרסומים"
+   ו"ייתכן ש" שאינם מגורם רשמי, וכל ידיעה על חוץ לארץ. (תחזית מזג אוויר וניתוח של חזאים מותרים.)
+"""
+    facts = load_facts()
+    if facts:
+        rules += "\nרשימת עובדות מאושרות (לתיקון תפקידים ושיוכים בלבד, לא ליצירת ידיעות):\n" + facts + "\n"
+    return rules
+
+
+def check_facts(client, news_text, draft, folder):
+    """הגהה: משווה את המהדורה לידיעות המקור. אם משהו נכשל, מחזיר את הטיוטה."""
+    from google.genai import types
+
+    if not draft or "NO_NEWS" in draft:
+        return draft
+
+    system = (
+        "אתה מגיה עובדות של מהדורת רדיו. השווה את הטיוטה לידיעות המקור. "
+        "תקן כל שם, תפקיד, מפלגה, מספר, מקום או ייחוס שאינו תואם למקור. "
+        "מחק פרט שאין לו בסיס במקור. החלף ניסוח סתום בשם המפורש אם הוא מופיע במקור. "
+        "אל תשנה את המבנה, הסדר, הסגנון או האורך מעבר לתיקונים האלה, ואל תוסיף ידיעות. "
+        "החזר רק את הטקסט המתוקן, בלי הערות ובלי סימני עיצוב."
+        + extra_rules(folder)
+    )
+    try:
+        response = client.models.generate_content(
+            model=FACT_MODEL,
+            config=types.GenerateContentConfig(system_instruction=system, temperature=0.0),
+            contents=f"ידיעות המקור:\n{news_text}\n\nהטיוטה:\n{draft}",
+        )
+        checked = (response.text or "").strip()
+        if len(checked) >= len(draft) * 0.6:
+            print("Fact check done.")
+            return checked
+        print("Fact check result too short, keeping the draft.")
+    except Exception as e:
+        print(f"Fact check failed, keeping the draft: {e}")
+    return draft
+
+
 def prepare_text_for_tts(text):
     """שיפורי הקראה מינימליים: ניקוי תווי עיצוב והמרת ראשי תיבות נפוצים"""
     if not text:
@@ -335,6 +408,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
 
 אם אין אפילו ידיעה אחת שמתאימה לשלוחה, החזר בדיוק את המילה NO_NEWS ושום דבר אחר.
 """
+        system_prompt += extra_rules(folder)
 
         retry_delays = [10, 20, 40, 90]
         total_attempts = len(retry_delays) + 1
@@ -366,6 +440,10 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                 # אין ידיעות מתאימות - לא מחזירים כלום (בלי פתיח וסיום)
                 if not raw_output or "NO_NEWS" in raw_output:
                     print("Gemini found no suitable news for this folder.")
+                    return ""
+
+                raw_output = check_facts(client, news_text, raw_output, folder)
+                if "NO_NEWS" in raw_output:
                     return ""
 
                 body = prepare_text_for_tts(raw_output)
