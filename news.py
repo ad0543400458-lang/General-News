@@ -1735,6 +1735,20 @@ def is_trusted(entry):
     return any(host == d or host.endswith("." + d) for d in TRUSTED_DOMAINS)
 
 
+INSIGHT_PROMPT = """
+אתה פרשן פוליטי. בחר נושא פוליטי מרכזי אחד מהכותרות, והצע תובנה או מסקנה שלא נאמרה בהן במפורש
+ומסבירה מה עומד מאחורי הדברים.
+כללים: הסתמך רק על הכותרות. אל תמציא עובדות, מספרים, פגישות או הסכמים. אל תייחס לאדם בשמו עבירה,
+שקר או מניע נסתר כעובדה. נסח כהערכה ("ייתכן", "נראה ש"). שתיים עד ארבע משפטים. אם אין תובנה מבוססת, החזר ids ריק.
+החזר JSON בלבד: {"topic": "כותרת קצרה", "ids": [מספרי הכותרות שעליהן נשענת התובנה], "insight": "התובנה"}
+"""
+
+INSIGHT_CHECK = """
+בדוק את התובנה מול הכותרות. היא תקינה רק אם אין בה עובדה שאינה בכותרות, היא מנוסחת כהערכה,
+ואינה מייחסת לאדם עבירה, שקר או מניע נסתר כעובדה. החזר JSON בלבד: {"ok": true} או {"ok": false}
+"""
+
+
 # ==================================================
 # החלפת הפונקציות ב-news.py
 # ==================================================
@@ -1848,6 +1862,51 @@ def apply(g):
                 os.environ.pop("TRUTH_FORCE", None)
 
     g["run_truth_segment"] = run_truth_segment
+
+    # ---------- תובנה, כשאין ציטוטים מתאימים ----------
+    original_from_headlines = g["truth_from_headlines"]
+
+    def ask(client, prompt, temperature):
+        response = client.models.generate_content(
+            model=g["TRUTH_MODEL"], contents=prompt,
+            config=g["types"].GenerateContentConfig(temperature=temperature))
+        return g["parse_json_block"](response.text)
+
+    def truth_insight(client, now_il):
+        items = [i for i in g["collect_truth_items"](now_il)
+                 if 0 <= (now_il.date() - i["date"]).days <= 1]
+        if len(items) < 5:
+            print("Truth insight: not enough headlines from today.")
+            return None
+        lines = "\n".join(f"{i['id']}. {i['title']}" for i in items)
+        prompt = INSIGHT_PROMPT + "\nהכותרות:\n" + lines
+        by_id = {i["id"]: i for i in items}
+        try:
+            data = ask(client, prompt, 0.3) or {}
+            used = [by_id[int(x)] for x in data.get("ids", []) if int(x) in by_id][:3]
+            topic = (data.get("topic") or "").strip().rstrip(".")
+            insight = (data.get("insight") or "").strip().rstrip(".")
+            if not used or not topic or not 15 <= len(insight.split()) <= 120:
+                print("Truth insight: no usable insight.")
+                return None
+            if g["has_banned_words"](topic + " " + insight):
+                print("Truth insight: banned word found.")
+                return None
+            facts = "\n".join(i["title"] for i in used)
+            check = ask(client, INSIGHT_CHECK + f"\nכותרות:\n{facts}\nתובנה:\n{insight}", 0.0) or {}
+            if check.get("ok") is not True:
+                print("Truth insight: rejected by the check.")
+                return None
+        except Exception as e:
+            print(f"Truth insight failed: {e}")
+            return None
+        parts = ["האמת שמאחורי הפוליטיקה.", f"{topic}.", "וזה מה שפורסם."]
+        parts += [i["title"].rstrip(".") + "." for i in used]
+        parts += ["ומה מסתתר מאחורי הדברים? לפי הניתוח שלנו:", f"{insight}."]
+        return "\n\n".join(parts), [i["link"] for i in used if i["link"]]
+
+    g["truth_from_headlines"] = lambda client, now_il: (
+        original_from_headlines(client, now_il) or truth_insight(client, now_il))
 
     # ---------- שלוחות 3 ו-4 ----------
     original_validate = g["validate_poll_item"]
