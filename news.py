@@ -1281,9 +1281,11 @@ def build_new_ini(ini_text, new_n, keep_active):
         print("ext.ini: seker_questions_numbers line not found.")
         return None
 
-    new_numbers = old_numbers + [str(new_n)]
+    # החדש בתחילת הרשימה, כדי שיושמע ראשון. נשארים האחרונים בלבד
+    old_sorted = sorted(old_numbers, key=lambda x: int(x) if x.isdigit() else -1, reverse=True)
+    new_numbers = [str(new_n)] + old_sorted
     if keep_active and len(new_numbers) > keep_active:
-        new_numbers = new_numbers[-keep_active:]
+        new_numbers = new_numbers[:keep_active]
 
     out = list(lines)
     out[numbers_idx] = "seker_questions_numbers=" + ".".join(new_numbers)
@@ -1736,16 +1738,17 @@ def is_trusted(entry):
 
 
 INSIGHT_PROMPT = """
-אתה פרשן פוליטי. בחר נושא פוליטי מרכזי אחד מהכותרות, והצע תובנה או מסקנה שלא נאמרה בהן במפורש
-ומסבירה מה עומד מאחורי הדברים.
-כללים: הסתמך רק על הכותרות. אל תמציא עובדות, מספרים, פגישות או הסכמים. אל תייחס לאדם בשמו עבירה,
-שקר או מניע נסתר כעובדה. נסח כהערכה ("ייתכן", "נראה ש"). שתיים עד ארבע משפטים. אם אין תובנה מבוססת, החזר ids ריק.
+אתה פרשן פוליטי חד ובהיר. בחר נושא פוליטי מרכזי אחד מהכותרות, וכתוב מסקנה שלא נאמרה בהן במפורש
+וחושפת מה באמת עומד מאחורי הדברים, משהו שמי ששמע את החדשות במהלך היום לא בהכרח הבין.
+כתוב אותה כמסקנה חלקה וברורה, בביטחון, בלי "ייתכן", "נראה ש", "אנו משערים" ובלי "לפי הניתוח".
+כללים: הסתמך רק על הכותרות. אל תמציא עובדות, מספרים, פגישות או הסכמים. אל תייחס לאדם בשמו עבירה
+או שקר. שתיים עד ארבע משפטים בסגנון דיבור קולח. אם אין תובנה מבוססת, החזר ids ריק.
 החזר JSON בלבד: {"topic": "כותרת קצרה", "ids": [מספרי הכותרות שעליהן נשענת התובנה], "insight": "התובנה"}
 """
 
 INSIGHT_CHECK = """
-בדוק את התובנה מול הכותרות. היא תקינה רק אם אין בה עובדה שאינה בכותרות, היא מנוסחת כהערכה,
-ואינה מייחסת לאדם עבירה, שקר או מניע נסתר כעובדה. החזר JSON בלבד: {"ok": true} או {"ok": false}
+בדוק את התובנה מול הכותרות. היא תקינה רק אם אין בה עובדה שאינה בכותרות, היא נשענת על הכותרות
+ואינה מייחסת לאדם עבירה או שקר. החזר JSON בלבד: {"ok": true} או {"ok": false}
 """
 
 
@@ -1902,8 +1905,16 @@ def apply(g):
             return None
         parts = ["האמת שמאחורי הפוליטיקה.", f"{topic}.", "וזה מה שפורסם."]
         parts += [i["title"].rstrip(".") + "." for i in used]
-        parts += ["ומה מסתתר מאחורי הדברים? לפי הניתוח שלנו:", f"{insight}."]
+        parts += ["והנה מה שמאחורי הדברים:", f"{insight}."]
         return "\n\n".join(parts), [i["link"] for i in used if i["link"]]
+
+    sector = """
+התאמה לקהל המאזינים: המאזינים הם מהמגזר החרדי. אם יש בכותרות נושא שחשוב או מעניין במיוחד את המגזר
+(למשל לימוד תורה, ישיבות, חינוך, דיור, מחירים, שבת, יוקר המחיה או נושאים ציבוריים שנוגעים אליו), העדף אותו.
+אם אין כזה, בחר נושא כללי. אל תבחר נושא שאינו הולם קהל שומר תורה ומצוות.
+"""
+    g["POLL_PROMPT_NO_SEARCH"] = g["POLL_PROMPT_NO_SEARCH"] + sector
+    g["POLL_PROMPT"] = g["POLL_PROMPT"] + sector
 
     g["truth_from_headlines"] = lambda client, now_il: (
         original_from_headlines(client, now_il) or truth_insight(client, now_il))
