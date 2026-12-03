@@ -1701,7 +1701,7 @@ def gnews(query):
             + "&hl=he&gl=IL&ceid=IL:he")
 
 
-INN = "https://www.inn.co.il/Rss.aspx"
+INN = gnews("site:inn.co.il when:1d")
 YNET_FLASH = "https://www.ynet.co.il/Integration/StoryRss1854.xml"
 GLOBES_HOME = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=2"
 GLOBES_ISRAEL = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=9917"
@@ -1898,7 +1898,8 @@ def apply(g):
     def ask(client, prompt, temperature):
         response = client.models.generate_content(
             model=g["TRUTH_MODEL"], contents=prompt,
-            config=g["types"].GenerateContentConfig(temperature=temperature))
+            config=g["types"].GenerateContentConfig(
+                temperature=temperature, response_mime_type="application/json"))
         return g["parse_json_block"](response.text)
 
     def truth_insight(client, now_il):
@@ -2030,6 +2031,34 @@ def apply(g):
             except Exception as e:
                 print(f"{label} publish failed: {e}")
 
+    def poll_research(client, headlines, now_il):
+        """כמו המקורית, עם פלט JSON מובנה, ניסיונות חוזרים והדפסת התשובה כשהיא לא נקראת."""
+        use_search = g["POLLS_USE_SEARCH"]
+        prompt = ((g["POLL_PROMPT"] if use_search else g["POLL_PROMPT_NO_SEARCH"])
+                  .replace("__TODAY__", now_il.strftime("%d.%m.%Y"))
+                  .replace("__HEADLINES__", "\n".join(f"- {h}" for h in headlines)))
+        cfg = {"temperature": 0.3}
+        if use_search:
+            cfg["tools"] = [g["types"].Tool(google_search=g["types"].GoogleSearch())]
+        else:
+            cfg["response_mime_type"] = "application/json"
+        for attempt in range(1, 5):
+            try:
+                response = client.models.generate_content(
+                    model=g["POLLS_MODEL"], contents=prompt,
+                    config=g["types"].GenerateContentConfig(**cfg))
+                data = g["parse_json_block"](response.text)
+                if data:
+                    return data
+                print(f"Poll research attempt {attempt}: could not read JSON. Start of answer: "
+                      f"{(response.text or '')[:300]!r}")
+            except Exception as e:
+                print(f"Poll research attempt {attempt} failed: {e}")
+            if attempt < 4:
+                g["time"].sleep(10)
+        return None
+
+    g["poll_research"] = poll_research
     g["validate_poll_item"] = validate_poll_item
     g["run_weekly_polls"] = run_weekly_polls
 
