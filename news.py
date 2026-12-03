@@ -946,6 +946,9 @@ POLLS_TEST_NOW = False
 POLL_EXT = "3"   # שלוחת הסקרים
 BET_EXT = "4"    # שלוחת ההימורים
 
+# שמות קובצי השמע בתיקיית כל סקר/הימור. לחזרה לשמות הישנים: {"Q": "Q", "A": "A", "B": "B", "C": "C"}
+POLL_FILE_NAMES = {"Q": "Q", "A": "A1", "B": "B2", "C": "C3"}
+
 YEMOT_API = "https://www.call2all.co.il/ym/api/"
 
 POLL_HEADLINE_SOURCES = TRUTH_HEADLINE_SOURCES + [
@@ -1353,10 +1356,11 @@ def publish_poll(token, ext, item, label, dry_run):
     for key in ("Q", "A", "B", "C"):
         wav_bytes = tts_to_wav_bytes(texts[key], f"{ext}_{key}")
         ok = yemot_upload_bytes(
-            token, f"ivr2:/{ext}/{folder_name}/{key}.wav", f"{key}.wav", wav_bytes, convert_audio=True
+            token, f"ivr2:/{ext}/{folder_name}/{POLL_FILE_NAMES[key]}.wav", f"{POLL_FILE_NAMES[key]}.wav",
+            wav_bytes, convert_audio=True
         )
         if not ok:
-            print(f"{label}: failed to upload {key}.wav - stopping before changing ext.ini.")
+            print(f"{label}: failed to upload {POLL_FILE_NAMES[key]}.wav - stopping before changing ext.ini.")
             return False
 
     # גיבוי ext.ini, עדכון, ובדיקה שהעדכון נקלט
@@ -1707,17 +1711,25 @@ JERUSALEM_WEATHER = "https://www.02ws.co.il/rss_forecast.php?lang=1"
 EXTRA_SOURCES = {
     "1": [INN, YNET_FLASH, GLOBES_ISRAEL,
           gnews("site:bhol.co.il when:1d"), gnews("site:kikar.co.il when:1d"),
-          gnews("site:israelhayom.co.il when:1d"), gnews("site:jdn.co.il when:1d")],
+          gnews("site:israelhayom.co.il when:1d"), gnews("site:jdn.co.il when:1d"),
+          gnews("site:hm-news.co.il when:1d"), gnews("site:kipa.co.il when:1d"),
+          gnews("site:srugim.co.il when:1d"),
+          gnews("מבזק site:bhol.co.il when:1d"), gnews("מבזק site:kikar.co.il when:1d"),
+          gnews("מבזק site:jdn.co.il when:1d"), gnews("מבזק site:hm-news.co.il when:1d")],
     "5": [JERUSALEM_WEATHER, gnews("השירות המטאורולוגי when:1d"),
           gnews("תחזית site:inn.co.il when:1d"), gnews("מזג אוויר site:kipa.co.il when:1d")],
     "6": [INN, YNET_FLASH, gnews("נתיבי ישראל חסימה when:1d"), gnews("רכבת ישראל when:1d"),
           gnews("הרכבת הקלה when:1d"), gnews("משרד התחבורה when:1d"),
-          gnews("נתיבי איילון when:1d")],
+          gnews("נתיבי איילון when:1d"),
+          gnews("תנועה כבישים site:bhol.co.il when:1d"), gnews("תנועה כבישים site:kikar.co.il when:1d"),
+          gnews("תאונה חסימה site:jdn.co.il when:1d")],
     "7": [GLOBES_REALESTATE, GLOBES_HOME, gnews("מחירי הדירות ירידה when:2d"),
           gnews("הלמס מחירי הדירות when:7d"), gnews("מחיר למשתכן when:2d")],
     "8": [gnews('"רמת שלמה" when:2d'), gnews('"רמת שלמה" site:bhol.co.il'),
           gnews('"רמת שלמה" site:kikar.co.il'), gnews('"רמת שלמה" site:jerusalem.muni.il'),
-          gnews("שדרות גולדה מאיר ירושלים when:2d")],
+          gnews("שדרות גולדה מאיר ירושלים when:2d"),
+          gnews('"רמת שלמה" site:jdn.co.il'), gnews('"רמת שלמה" site:hm-news.co.il'),
+          gnews("ירושלים חרדים site:bhol.co.il when:1d"), gnews("ירושלים חרדים site:kikar.co.il when:1d")],
 }
 
 # בשלוחות 5-8 מתקבלות ידיעות רק מהאתרים האלה. אפשר להוסיף או להוריד.
@@ -1738,17 +1750,31 @@ def is_trusted(entry):
 
 
 INSIGHT_PROMPT = """
-אתה פרשן פוליטי חד ובהיר. בחר נושא פוליטי מרכזי אחד מהכותרות, וכתוב מסקנה שלא נאמרה בהן במפורש
-וחושפת מה באמת עומד מאחורי הדברים, משהו שמי ששמע את החדשות במהלך היום לא בהכרח הבין.
-כתוב אותה כמסקנה חלקה וברורה, בביטחון, בלי "ייתכן", "נראה ש", "אנו משערים" ובלי "לפי הניתוח".
-כללים: הסתמך רק על הכותרות. אל תמציא עובדות, מספרים, פגישות או הסכמים. אל תייחס לאדם בשמו עבירה
-או שקר. שתיים עד ארבע משפטים בסגנון דיבור קולח. אם אין תובנה מבוססת, החזר ids ריק.
-החזר JSON בלבד: {"topic": "כותרת קצרה", "ids": [מספרי הכותרות שעליהן נשענת התובנה], "insight": "התובנה"}
+אתה פרשן של קו חדשות חרדי: חד, ישיר, וחכם בהבנת הפוליטיקה הישראלית ובמה שקרה בה בעבר.
+מתוך כותרות היום בחר נושא פוליטי או ציבורי אחד, וכתוב קטע קצר להקראה בקול (60 עד 130 מילים)
+שחושף תובנה שלא נאמרה בחדשות עצמן: אמת שרבים לא רוצים לשמוע או שמסתירים מהם,
+אבל העבר או המציאות מוכיחים אותה.
+כללים:
+- אל תחזור על מה שכבר נאמר בתקשורת. הכותרות נחוצות רק כדי לדעת על איזה נושא מדובר.
+  מותר לפתוח במשפט אחד קצר שמציין את הנושא, ומיד לעבור לתובנה.
+- התובנה נשענת על עובדות מתועדות ומוכרות ברבים: מה שכתוב בכותרות, או אירועים והחלטות מהעבר
+  שאתה בטוח בהם לחלוטין. אל תמציא תאריכים, מספרים או ציטוטים. אם אינך בטוח בעובדה מהעבר, אל תשתמש בה.
+- אל תמציא פגישות, שיחות סגורות, כוונות או מניעים שאין להם בסיס מתועד. אל תייחס לאדם בשמו עבירה או שקר.
+- כתוב בביטחון ובסגנון דיבור ספונטני וקולח, כמו פרשן שמדבר אל המאזינים.
+  בלי "ייתכן", "נראה ש", "אנו משערים", בלי כותרות ובלי רשימות.
+  אל תפתח במשפטים כמו "זה מה שפורסם" או "הנה מה שמאחורי הדברים".
+- הקו תומך ומייצג את הציבור החרדי הטוב והערכי, עולם התורה ולומדיו, בגישה ימנית ומסורתית.
+- שפה נקייה ומכובדת.
+- אם אין תובנה כזו שאתה יכול לבסס, החזר ids ריק.
+החזר JSON בלבד: {"ids": [מספרי הכותרות שהנושא נשען עליהן], "text": "הקטע"}
 """
 
 INSIGHT_CHECK = """
-בדוק את התובנה מול הכותרות. היא תקינה רק אם אין בה עובדה שאינה בכותרות, היא נשענת על הכותרות
-ואינה מייחסת לאדם עבירה או שקר. החזר JSON בלבד: {"ok": true} או {"ok": false}
+בדוק את הקטע מול הכותרות. הוא תקין רק אם:
+1. כל עובדה בו מופיעה בכותרות, או שהיא עובדה היסטורית מתועדת, מוכרת ונכונה.
+2. אין בו המצאה של פגישות, שיחות סגורות, ציטוטים, תאריכים או מספרים.
+3. אין בו ייחוס עבירה או שקר לאדם בשמו.
+החזר JSON בלבד: {"ok": true} או {"ok": false}
 """
 
 
@@ -1885,28 +1911,24 @@ def apply(g):
         prompt = INSIGHT_PROMPT + "\nהכותרות:\n" + lines
         by_id = {i["id"]: i for i in items}
         try:
-            data = ask(client, prompt, 0.3) or {}
+            data = ask(client, prompt, 0.5) or {}
             used = [by_id[int(x)] for x in data.get("ids", []) if int(x) in by_id][:3]
-            topic = (data.get("topic") or "").strip().rstrip(".")
-            insight = (data.get("insight") or "").strip().rstrip(".")
-            if not used or not topic or not 15 <= len(insight.split()) <= 120:
+            text = re.sub(r'[*#_~`]+', '', (data.get("text") or "")).strip()
+            if not used or not 40 <= len(text.split()) <= 190:
                 print("Truth insight: no usable insight.")
                 return None
-            if g["has_banned_words"](topic + " " + insight):
+            if g["has_banned_words"](text):
                 print("Truth insight: banned word found.")
                 return None
             facts = "\n".join(i["title"] for i in used)
-            check = ask(client, INSIGHT_CHECK + f"\nכותרות:\n{facts}\nתובנה:\n{insight}", 0.0) or {}
+            check = ask(client, INSIGHT_CHECK + f"\nכותרות:\n{facts}\nקטע:\n{text}", 0.0) or {}
             if check.get("ok") is not True:
                 print("Truth insight: rejected by the check.")
                 return None
         except Exception as e:
             print(f"Truth insight failed: {e}")
             return None
-        parts = ["האמת שמאחורי הפוליטיקה.", f"{topic}.", "וזה מה שפורסם."]
-        parts += [i["title"].rstrip(".") + "." for i in used]
-        parts += ["והנה מה שמאחורי הדברים:", f"{insight}."]
-        return "\n\n".join(parts), [i["link"] for i in used if i["link"]]
+        return "האמת שמאחורי הפוליטיקה.\n\n" + text, [i["link"] for i in used if i["link"]]
 
     sector = """
 התאמה לקהל המאזינים: המאזינים הם מהמגזר החרדי. אם יש בכותרות נושא שחשוב או מעניין במיוחד את המגזר
@@ -1916,15 +1938,30 @@ def apply(g):
     g["POLL_PROMPT_NO_SEARCH"] = g["POLL_PROMPT_NO_SEARCH"] + sector
     g["POLL_PROMPT"] = g["POLL_PROMPT"] + sector
 
+    haredi_headlines = [gnews("פוליטיקה site:bhol.co.il when:2d"), gnews("פוליטיקה site:kikar.co.il when:2d"),
+                        gnews("site:jdn.co.il when:2d"), gnews("site:hm-news.co.il when:2d")]
+    g["TRUTH_HEADLINE_SOURCES"].extend(haredi_headlines)
+    g["POLL_HEADLINE_SOURCES"].extend(haredi_headlines)
+
     g["truth_from_headlines"] = lambda client, now_il: (
         original_from_headlines(client, now_il) or truth_insight(client, now_il))
 
     # ---------- שלוחות 3 ו-4 ----------
     original_validate = g["validate_poll_item"]
 
-    def is_done_all(now_il, state):
-        week = now_il.strftime("%G-W%V")
-        return state.get("done_poll") == week and state.get("done_bet") == week
+    from datetime import time as dtime
+
+    def poll_slot(now_il):
+        """חלונות העלאה: חצות שבין ראשון לשני וחצות שבין חמישי לשישי. כל חלון פתוח 30 שעות לניסיונות חוזרים."""
+        if g["POLLS_TEST_NOW"] or os.environ.get("POLLS_FORCE") == "1":
+            return now_il.strftime("%Y-%m-%d-test")
+        for back in (0, 1):
+            day = now_il.date() - timedelta(days=back)
+            if day.weekday() in (0, 4):
+                start = TIMEZONE.localize(datetime.combine(day, dtime(0, 0)))
+                if 0 <= (now_il - start).total_seconds() <= 30 * 3600:
+                    return day.isoformat()
+        return None
 
     def validate_poll_item(item, now_il, is_bet, headlines=None):
         # מתקן העתקה לא מדויקת של כותרת הראיה (מקף בהתחלה, פיסוק)
@@ -1937,22 +1974,22 @@ def apply(g):
         return original_validate(item, now_il, is_bet, headlines)
 
     def run_weekly_polls(now_il, state):
-        if is_done_all(now_il, state):
+        week = poll_slot(now_il)
+        if week is None:
             return
-        # רץ בכל שעה במהלך השבוע (שני עד ראשון) עד שהסקר וההימור עלו
+        # בתוך החלון רץ בכל שעה עד שהסקר וההימור עלו
         token = os.environ.get("YEMOT_TOKEN", "")
         api_key = os.environ.get("GEMINI_API_KEY", "")
         if not token or not api_key:
             print("Polls skipped: missing YEMOT_TOKEN or GEMINI_API_KEY.")
             return
 
-        week = now_il.strftime("%G-W%V")
         pending = []
         for key, ext, label in (("poll", g["POLL_EXT"], "Poll"), ("bet", g["BET_EXT"], "Bet")):
             marker = f"ivr2:/{ext}/marker_{week}.txt"
             # שני סימונים (בימות וב-state.json) כדי למנוע העלאה כפולה
             if state.get(f"done_{key}") == week or (read_text(token, marker) or "").startswith("published"):
-                print(f"{label}: already published this week.")
+                print(f"{label}: already published for this slot.")
             else:
                 pending.append((key, ext, label, marker))
         if not pending:
