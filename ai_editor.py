@@ -65,6 +65,21 @@ def extra_rules(folder):
 ד. תפקיד ושם מפלגה: רק כפי שכתוב בידיעות או ברשימת העובדות. אם אינך בטוח, כתוב את השם המלא בלבד, בלי תואר.
 ה. שמות מפלגות כגון "ישר" או "ביחד" הם שמות פרטיים. כתוב "מפלגת" לפניהם, ואל תחליף אחד באחר.
 """
+    rules += """ז. שעות: כתוב כל שעה במילים כפי שאומרים בעברית, למשל "תשע ורבע בערב" או "עשר ועשרים בלילה".
+   לעולם לא בספרות ולא בצורה 21:19. מספרים אחרים (כמויות, אחוזים, מילימטרים) נכתבים כרגיל.
+"""
+    if str(folder).strip() == "5":
+        rules += """ח. שעת המהדורה נאמרת בפתיח שמתווסף אוטומטית. אל תאמר שוב שעה, אל תכתוב "נכון לשעה" ואל תזכיר שעות פרסום
+   של ידיעות. הצג את התחזית כנוכחית.
+"""
+    if str(folder).strip() in ("6", "7", "8"):
+        rules += """ח. השעה שאתה מציין בכל עדכון היא שעת הפרסום של הידיעה, כפי שמופיעים תאריך ושעה בסוגריים מרובעים בתחילתה.
+   נסח זאת בלשון עבר, למשל "בשעה תשע ועשרים דווח". אל תציג עדכון ישן כמצב הנוכחי.
+"""
+    if str(folder).strip() == "6":
+        rules += """ט. תחבורה: על כל כביש או אזור אמור רק את העדכון האחרון לפי תאריך ושעה, ואל תאמר על חסימה שכבר הוסרה.
+   סדר את העדכונים מהחדש לישן, לפי התאריך והשעה שבסוגריים המרובעים.
+"""
     if str(folder).strip() in ("5", "6", "7", "8"):
         rules += """ו. בשלוחה זו: רק מידע מאומת ורק על מה שקורה בארץ ישראל. השמט שמועות, "דיווח ראשוני", "לפי פרסומים"
    ו"ייתכן ש" שאינם מגורם רשמי, וכל ידיעה על חוץ לארץ. (תחזית מזג אוויר וניתוח של חזאים מותרים.)
@@ -73,6 +88,14 @@ def extra_rules(folder):
     if facts:
         rules += "\nרשימת עובדות מאושרות (לתיקון תפקידים ושיוכים בלבד, לא ליצירת ידיעות):\n" + facts + "\n"
     return rules
+
+
+HEADLINES_RULE = """
+
+חלק הכותרות בשלוחה 1 (חובה כשיש יותר מ-3 ידיעות):
+גוף המהדורה פותח במילה "כותרות." ואחריה חמש עד שבע כותרות. כל כותרת היא משפט קצר אחד של עד 12 מילים על הידיעות החשובות ביותר, בלי פירוט.
+אחרי הכותרות כתוב "ועכשיו בהרחבה." ורק אחר כך את הקטגוריות והידיעות המפורטות.
+"""
 
 
 def check_facts(client, news_text, draft, folder):
@@ -106,12 +129,103 @@ def check_facts(client, news_text, draft, folder):
     return draft
 
 
+# ==================================================
+# שעות בלשון דיבור
+# ==================================================
+_HOUR = {1: "אחת", 2: "שתיים", 3: "שלוש", 4: "ארבע", 5: "חמש", 6: "שש", 7: "שבע", 8: "שמונה",
+         9: "תשע", 10: "עשר", 11: "אחת עשרה", 12: "שתים עשרה"}
+_UNITS = {1: "אחת", 2: "שתיים", 3: "שלוש", 4: "ארבע", 5: "חמש", 6: "שש", 7: "שבע", 8: "שמונה", 9: "תשע"}
+_TEENS = {10: "עשר", 11: "אחת עשרה", 12: "שתים עשרה", 13: "שלוש עשרה", 14: "ארבע עשרה",
+          15: "חמש עשרה", 16: "שש עשרה", 17: "שבע עשרה", 18: "שמונה עשרה", 19: "תשע עשרה"}
+_TENS = {20: "עשרים", 30: "שלושים", 40: "ארבעים", 50: "חמישים"}
+
+
+def _number(n):
+    if n < 10:
+        return _UNITS[n]
+    if n < 20:
+        return _TEENS[n]
+    tens, units = n - n % 10, n % 10
+    return _TENS[tens] + (" ו" + _UNITS[units] if units else "")
+
+
+def _minutes(m, with_word=True):
+    if m == 1:
+        return "דקה"
+    if m == 2:
+        return "שתי דקות"
+    return _number(m) + (" דקות" if with_word else "")
+
+
+def _period(h):
+    if 5 <= h < 12:
+        return "בבוקר"
+    if 12 <= h < 15:
+        return "בצהריים"
+    if 15 <= h < 18:
+        return "אחר הצהריים"
+    if 18 <= h < 22:
+        return "בערב"
+    return "בלילה"
+
+
+def _hour_name(h, period=True):
+    """שם השעה עם חלק היום (אם period), או 'חצות'."""
+    if h == 0:
+        return "חצות"
+    return f"{_HOUR[h % 12 or 12]} {_period(h)}" if period else _HOUR[h % 12 or 12]
+
+
+def spoken_time(h, m, period=True):
+    """שעה במילים: 21:19 -> 'תשע ושלוש עשרה דקות בערב'. מחזיר None אם השעה לא תקינה.
+    period=False כשהטקסט כבר כולל חלק יום אחריה (למשל "11:00 בלילה")."""
+    if not (0 <= h <= 23 and 0 <= m <= 59):
+        return None
+    if m == 0:
+        return _hour_name(h, period)
+    if m <= 30:
+        base = "חצות" if h == 0 else f"{_HOUR[h % 12 or 12]}"
+        if m == 15:
+            part = "ורבע"
+        elif m == 30:
+            part = "וחצי"
+        else:
+            part = "ו" + _minutes(m, with_word=m not in (10, 20, 25))
+        tail = "" if (h == 0 or not period) else " " + _period(h)
+        return f"{base} {part}{tail}"
+    left = 60 - m
+    nxt = (h + 1) % 24
+    if left == 15:
+        return "רבע ל" + _hour_name(nxt, period)
+    return f"{_minutes(left)} ל" + _hour_name(nxt, period)
+
+
+_DAYPART = r'(\s+(?:בבוקר|בצהריים|בערב|בלילה|אחר הצהריים|לפנות בוקר))?'
+
+
+def speak_times(text):
+    """ממיר שעות כמו 21:19 או 'בשעה 21.19' למילים. אם אחריהן כבר כתוב חלק יום, הוא נשאר כמות שהוא."""
+    def colon(match):
+        words = spoken_time(int(match.group(1)), int(match.group(2)), period=not match.group(3))
+        return words + (match.group(3) or "") if words else match.group(0)
+
+    def dotted(match):
+        words = spoken_time(int(match.group(2)), int(match.group(3)), period=not match.group(4))
+        return f"{match.group(1)} {words}" + (match.group(4) or "") if words else match.group(0)
+
+    text = re.sub(r'(?<!\w)ב-(?=\d{1,2}:\d{2})', 'בשעה ', text)
+    text = re.sub(r'((?:ה|ב|ל)?שעה|בשעות)\s+(\d{1,2})\.(\d{2})(?!\d)' + _DAYPART, dotted, text)
+    text = re.sub(r'(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])' + _DAYPART, colon, text)
+    return text
+
+
 def prepare_text_for_tts(text):
     """שיפורי הקראה מינימליים: ניקוי תווי עיצוב והמרת ראשי תיבות נפוצים"""
     if not text:
         return ""
 
     text = re.sub(r'[*#_~`]+', '', text)
+    text = speak_times(text)
 
     replacements = {
         'רה"מ': 'ראש הממשלה',
@@ -414,6 +528,8 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
 אם אין אפילו ידיעה אחת שמתאימה לשלוחה, החזר בדיוק את המילה NO_NEWS ושום דבר אחר.
 """
         system_prompt += extra_rules(folder)
+        if folder_num == "1" and items_count > 3:
+            system_prompt += HEADLINES_RULE
 
         retry_delays = [10, 20, 40, 90]
         total_attempts = len(retry_delays) + 1
@@ -446,6 +562,26 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                 if not raw_output or "NO_NEWS" in raw_output:
                     print("Gemini found no suitable news for this folder.")
                     return ""
+
+                # שלוחה 1 עם יותר מ-3 ידיעות: חלק הכותרות חובה. אם חסר, מנסים פעם אחת נוספת
+                if folder_num == "1" and items_count > 3 and "כותרות" not in raw_output[:120]:
+                    print("Headlines section missing, asking once more...")
+                    try:
+                        again = client.models.generate_content(
+                            model="gemini-3.5-flash-lite",
+                            config=types.GenerateContentConfig(
+                                system_instruction=system_prompt, temperature=0.3),
+                            contents=(f"טקסט הידיעות לעריכה:\n{news_text}\n\n"
+                                      "תיקון: המהדורה שכתבת חסרה את חלק הכותרות בתחילתה. כתוב את המהדורה מחדש "
+                                      "במלואה, ובתחילתה חלק כותרות כפי שמוגדר בהוראות."),
+                        )
+                        again_text = (again.text or "").strip()
+                        if again_text and "NO_NEWS" not in again_text and "כותרות" in again_text[:120]:
+                            raw_output = again_text
+                        else:
+                            print("Headlines still missing, keeping the first draft.")
+                    except Exception as e:
+                        print(f"Headlines retry failed, keeping the first draft: {e}")
 
                 raw_output = check_facts(client, news_text, raw_output, folder)
                 if "NO_NEWS" in raw_output:
