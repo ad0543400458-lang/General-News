@@ -116,7 +116,7 @@ sources_general = [
     "https://news.google.com/rss/search?q=חדשות+היום&hl=he&gl=IL&ceid=IL:he",
     "https://news.google.com/rss/search?q=חדשות+בארץ&hl=he&gl=IL&ceid=IL:he",
     "https://news.google.com/rss/search?q=ישראל&hl=he&gl=IL&ceid=IL:he",
-    "https://www.maariv.co.il/Rss/RssFeedsMivzakim",
+    "https://news.google.com/rss/search?q=site:maariv.co.il+when:1d&hl=he&gl=IL&ceid=IL:he",
     "https://rss.walla.co.il/feed/22",
     "https://news.google.com/rss/search?q=דיווח+ראשוני&hl=he&gl=IL&ceid=IL:he",
     "https://news.google.com/rss/search?q=מבזק+חם&hl=he&gl=IL&ceid=IL:he"
@@ -163,8 +163,8 @@ sources_ramat_shlomo = [
 ]
 
 sources_economy = [
-    "https://www.ice.co.il/rss.xml",
-    "https://www.bizportal.co.il/rss/bizportalrss.xml",
+    "https://news.google.com/rss/search?q=site:ice.co.il+when:1d&hl=he&gl=IL&ceid=IL:he",
+    "https://news.google.com/rss/search?q=site:bizportal.co.il+when:1d&hl=he&gl=IL&ceid=IL:he",
     "https://news.google.com/rss/search?q=כלכלה&hl=he&gl=IL&ceid=IL:he",
     "https://news.google.com/rss/search?q=נדלן&hl=he&gl=IL&ceid=IL:he"
 ]
@@ -206,7 +206,7 @@ categories = {
         "name": "תחבורה",
         "sources": sources_transport,
         "keywords": [],
-        "max_age_seconds": 21600
+        "max_age_seconds": 7200  # תחבורה: רק ידיעות מהשעתיים האחרונות
     },
     "7": {
         "name": "כלכלה ונדל\"ן",
@@ -240,7 +240,7 @@ TRUTH_HEADLINE_SOURCES = [
     "https://news.google.com/rss/search?q=ראש+הממשלה&hl=he&gl=IL&ceid=IL:he",
     "https://news.google.com/rss/search?q=קואליציה+אופוזיציה&hl=he&gl=IL&ceid=IL:he",
     "https://news.google.com/rss/search?q=שרים+הצהרה&hl=he&gl=IL&ceid=IL:he",
-    "https://www.maariv.co.il/Rss/RssFeedsMivzakim",
+    "https://news.google.com/rss/search?q=site:maariv.co.il+when:1d&hl=he&gl=IL&ceid=IL:he",
     "https://rss.walla.co.il/feed/22",
 ]
 
@@ -1706,7 +1706,7 @@ YNET_FLASH = "https://www.ynet.co.il/Integration/StoryRss1854.xml"
 GLOBES_HOME = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=2"
 GLOBES_ISRAEL = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=9917"
 GLOBES_REALESTATE = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=607"
-JERUSALEM_WEATHER = "https://www.02ws.co.il/rss_forecast.php?lang=1"
+JERUSALEM_WEATHER = gnews("תחזית ירושלים site:02ws.co.il when:2d")
 
 EXTRA_SOURCES = {
     "1": [INN, YNET_FLASH, GLOBES_ISRAEL,
