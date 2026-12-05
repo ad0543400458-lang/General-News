@@ -1724,7 +1724,11 @@ EXTRA_SOURCES = {
           gnews("תנועה כבישים site:bhol.co.il when:1d"), gnews("תנועה כבישים site:kikar.co.il when:1d"),
           gnews("תאונה חסימה site:jdn.co.il when:1d")],
     "7": [GLOBES_REALESTATE, GLOBES_HOME, gnews("מחירי הדירות ירידה when:2d"),
-          gnews("הלמס מחירי הדירות when:7d"), gnews("מחיר למשתכן when:2d")],
+          gnews("הלמס מחירי הדירות when:7d"), gnews("מחיר למשתכן when:2d"),
+          gnews("פרויקט חדש דירות when:2d"), gnews("אישור תוכנית בנייה יחידות דיור when:2d"),
+          gnews("שכונה חדשה יחידות דיור when:2d"), gnews("היתרי בנייה when:7d"),
+          gnews("מכרז קרקעות רמ\"י דירות when:3d"), gnews("התחדשות עירונית פרויקט when:2d"),
+          gnews("ועדה מחוזית אישרה יחידות דיור when:2d")],
     "8": [gnews('"רמת שלמה" when:2d'), gnews('"רמת שלמה" site:bhol.co.il'),
           gnews('"רמת שלמה" site:kikar.co.il'), gnews('"רמת שלמה" site:jerusalem.muni.il'),
           gnews("שדרות גולדה מאיר ירושלים when:2d"),
@@ -1740,6 +1744,28 @@ TRUSTED_DOMAINS = [
     "bizportal.co.il", "ice.co.il", "bhol.co.il", "kikar.co.il", "jdn.co.il",
     "hm-news.co.il", "kolhair.co.il", "glz.co.il",
 ]
+
+
+# נושאים שלא מתאימים לקו. ידיעה שמופיע בה אחד מהביטויים נפסלת בקוד, עוד לפני שהיא מגיעה לעורך.
+# אפשר להוסיף או להוריד ביטויים.
+BLOCKED_PHRASES = [
+    "אונס", "נאנס", "נאנסה", "אנס", "מעשה מגונה", "מעשים מגונים", "מעשה סדום", "הטרדה מינית",
+    "הטרדות מיניות", "תקיפה מינית", "תקיפות מיניות", "עבירות מין", "עבירת מין", "ניצול מיני",
+    "פדופיל", "צילום סמוי", "צילום בסתר", "מצלמה נסתרת", "מצלמות נסתרות", "מצלמה סמויה",
+    "מצלמות סמויות", "סחר בנשים", "בית בושת", "בתי בושת", "זנות", "פורנו", "פורנוגרפיה",
+    "עירום", "עירומה", "יחסי מין", "סקס",
+]
+_BLOCK_RE = re.compile(
+    r'(?<![א-ת])[הובלמכש]{0,2}(?:' + "|".join(re.escape(x) for x in BLOCKED_PHRASES) + r')(?:ים|ות|ה|ו|ת|ם)?(?![א-ת])')
+_PLACES = r'(?:שירותים|מקלח[א-ת]*|מלתח[א-ת]*|הלבשה|חדר הלבשה)'
+_CAMERA_IN_PRIVATE_RE = re.compile(
+    r'מצל[מם][א-ת]*.{0,50}' + _PLACES + '|' + _PLACES + r'.{0,50}מצל[מם][א-ת]*', re.S)
+
+
+def is_blocked(entry):
+    text = f"{entry.get('title', '')} {entry.get('summary', '')}"
+    text = re.sub(r'<[^>]+>', ' ', text)
+    return bool(_BLOCK_RE.search(text) or _CAMERA_IN_PRIVATE_RE.search(text))
 
 
 def is_trusted(entry):
@@ -2085,6 +2111,19 @@ def build_ai_text(entry, source_url, published):
     return f"[{published:%d.%m %H:%M}] {text}"
 
 
+def shabbat_start_if_just_ended(g, now_il):
+    """אם עכשיו בתוך כשעה מצאת השבת, מחזיר את שעת כניסת השבת. אחרת None.
+    זיהוי לפי השעון בלבד, כך שהמהדורה המיוחדת תעלה גם אם state.json לא נשמר בין ריצות."""
+    if now_il.weekday() != 5:
+        return None
+    day = now_il.date()
+    end = g["get_sunset"](day) + timedelta(minutes=50)
+    start = g["get_sunset"](day - timedelta(days=1)) - timedelta(minutes=40)
+    if end <= now_il < end + timedelta(minutes=70):
+        return start
+    return None
+
+
 def upgraded_main(g):
     """כמו main המקורי. ההבדלים: טקסט מלא לעורך, וסינון אתרים בשלוחות 5-8."""
     TIMEZONE = g["TIMEZONE"]
@@ -2111,7 +2150,12 @@ def upgraded_main(g):
         save_state(state)
         return
 
-    first_after_shabbat = state.get("skipped_for_shabbat", False)
+    shabbat_start = shabbat_start_if_just_ended(g, now_il)
+    if shabbat_start is not None and state.get("motzei_done") == now_il.date().isoformat():
+        shabbat_start = None  # המהדורה המיוחדת של הערב הזה כבר עלתה
+    first_after_shabbat = state.get("skipped_for_shabbat", False) or shabbat_start is not None
+    if first_after_shabbat:
+        print("First edition after Shabbat: special opening and extended edition.")
     last_before_shabbat = is_shabbat_time(now_il + timedelta(hours=1))
 
     g["run_truth_segment"](now_il)
@@ -2135,6 +2179,10 @@ def upgraded_main(g):
                     max_age = max(max_age, min(gap, 36 * 3600))
                 except Exception as e:
                     print(f"Could not read last edition time: {e}")
+            if first_after_shabbat:
+                # מהדורת מוצאי שבת מכסה את כל השבת, גם אם לא נשמר זמן המהדורה האחרונה
+                since = ((now_il - shabbat_start).total_seconds() + 3600) if shabbat_start else 30 * 3600
+                max_age = max(max_age, min(since, 36 * 3600))
         else:
             max_age = category.get("max_age_seconds", 21600)
 
@@ -2147,7 +2195,7 @@ def upgraded_main(g):
             if not feed.entries and "news.google.com" not in source:
                 print(f"Warning: no entries from {source}")
 
-            for item in feed.entries[:30]:
+            for item in feed.entries[:(100 if (str(folder) == "1" and first_after_shabbat) else 30)]:
                 if getattr(item, "published_parsed", None):
                     published = datetime(*item.published_parsed[:6], tzinfo=timezone.utc)
                     israel_time = published.astimezone(TIMEZONE)
@@ -2159,6 +2207,9 @@ def upgraded_main(g):
                     continue
 
                 if str(folder) in ("5", "6", "7", "8") and not is_trusted(item):
+                    continue
+
+                if is_blocked(item):
                     continue
 
                 # החישוב המקורי נשמר לצורך טביעת האצבע, כדי שההיסטוריה תישאר בתוקף
@@ -2260,6 +2311,8 @@ def upgraded_main(g):
         if str(folder) == "1":
             state["skipped_for_shabbat"] = False
             state["last_edition_ts"] = now_il.isoformat()
+            if first_after_shabbat:
+                state["motzei_done"] = now_il.date().isoformat()
             save_state(state)
 
     save_history(old_news)
