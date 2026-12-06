@@ -1755,20 +1755,19 @@ TRUSTED_DOMAINS = [
 ]
 
 
-# נושאים שלא מתאימים לקו. ידיעה שמופיע בה אחד מהביטויים נפסלת בקוד, עוד לפני שהיא מגיעה לעורך.
-# אפשר להוסיף או להוריד ביטויים.
+# Phrases that do not fit the line (stored as unicode escapes on purpose). An item containing one is dropped before the editor.
 BLOCKED_PHRASES = [
-    "אונס", "נאנס", "נאנסה", "אנס", "מעשה מגונה", "מעשים מגונים", "מעשה סדום", "הטרדה מינית",
-    "הטרדות מיניות", "תקיפה מינית", "תקיפות מיניות", "עבירות מין", "עבירת מין", "ניצול מיני",
-    "פדופיל", "צילום סמוי", "צילום בסתר", "מצלמה נסתרת", "מצלמות נסתרות", "מצלמה סמויה",
-    "מצלמות סמויות", "סחר בנשים", "בית בושת", "בתי בושת", "זנות", "פורנו", "פורנוגרפיה",
-    "עירום", "עירומה", "יחסי מין", "סקס",
+    "\u05d0\u05d5\u05e0\u05e1", "\u05e0\u05d0\u05e0\u05e1", "\u05e0\u05d0\u05e0\u05e1\u05d4", "\u05d0\u05e0\u05e1", "\u05de\u05e2\u05e9\u05d4 \u05de\u05d2\u05d5\u05e0\u05d4", "\u05de\u05e2\u05e9\u05d9\u05dd \u05de\u05d2\u05d5\u05e0\u05d9\u05dd", "\u05de\u05e2\u05e9\u05d4 \u05e1\u05d3\u05d5\u05dd", "\u05d4\u05d8\u05e8\u05d3\u05d4 \u05de\u05d9\u05e0\u05d9\u05ea",
+    "\u05d4\u05d8\u05e8\u05d3\u05d5\u05ea \u05de\u05d9\u05e0\u05d9\u05d5\u05ea", "\u05ea\u05e7\u05d9\u05e4\u05d4 \u05de\u05d9\u05e0\u05d9\u05ea", "\u05ea\u05e7\u05d9\u05e4\u05d5\u05ea \u05de\u05d9\u05e0\u05d9\u05d5\u05ea", "\u05e2\u05d1\u05d9\u05e8\u05d5\u05ea \u05de\u05d9\u05df", "\u05e2\u05d1\u05d9\u05e8\u05ea \u05de\u05d9\u05df", "\u05e0\u05d9\u05e6\u05d5\u05dc \u05de\u05d9\u05e0\u05d9",
+    "\u05e4\u05d3\u05d5\u05e4\u05d9\u05dc", "\u05e6\u05d9\u05dc\u05d5\u05dd \u05e1\u05de\u05d5\u05d9", "\u05e6\u05d9\u05dc\u05d5\u05dd \u05d1\u05e1\u05ea\u05e8", "\u05de\u05e6\u05dc\u05de\u05d4 \u05e0\u05e1\u05ea\u05e8\u05ea", "\u05de\u05e6\u05dc\u05de\u05d5\u05ea \u05e0\u05e1\u05ea\u05e8\u05d5\u05ea", "\u05de\u05e6\u05dc\u05de\u05d4 \u05e1\u05de\u05d5\u05d9\u05d4",
+    "\u05de\u05e6\u05dc\u05de\u05d5\u05ea \u05e1\u05de\u05d5\u05d9\u05d5\u05ea", "\u05e1\u05d7\u05e8 \u05d1\u05e0\u05e9\u05d9\u05dd", "\u05d1\u05d9\u05ea \u05d1\u05d5\u05e9\u05ea", "\u05d1\u05ea\u05d9 \u05d1\u05d5\u05e9\u05ea", "\u05d6\u05e0\u05d5\u05ea", "\u05e4\u05d5\u05e8\u05e0\u05d5", "\u05e4\u05d5\u05e8\u05e0\u05d5\u05d2\u05e8\u05e4\u05d9\u05d4",
+    "\u05e2\u05d9\u05e8\u05d5\u05dd", "\u05e2\u05d9\u05e8\u05d5\u05de\u05d4", "\u05d9\u05d7\u05e1\u05d9 \u05de\u05d9\u05df", "\u05e1\u05e7\u05e1",
 ]
 _BLOCK_RE = re.compile(
     r'(?<![א-ת])[הובלמכש]{0,2}(?:' + "|".join(re.escape(x) for x in BLOCKED_PHRASES) + r')(?:ים|ות|ה|ו|ת|ם)?(?![א-ת])')
-_PLACES = r'(?:שירותים|מקלח[א-ת]*|מלתח[א-ת]*|הלבשה|חדר הלבשה)'
+_PLACES = '(?:\u05e9\u05d9\u05e8\u05d5\u05ea\u05d9\u05dd|\u05de\u05e7\u05dc\u05d7[\u05d0-\u05ea]*|\u05de\u05dc\u05ea\u05d7[\u05d0-\u05ea]*|\u05d4\u05dc\u05d1\u05e9\u05d4|\u05d7\u05d3\u05e8 \u05d4\u05dc\u05d1\u05e9\u05d4)'
 _CAMERA_IN_PRIVATE_RE = re.compile(
-    r'מצל[מם][א-ת]*.{0,50}' + _PLACES + '|' + _PLACES + r'.{0,50}מצל[מם][א-ת]*', re.S)
+    '\u05de\u05e6\u05dc[\u05de\u05dd][\u05d0-\u05ea]*.{0,50}' + _PLACES + '|' + _PLACES + '.{0,50}\u05de\u05e6\u05dc[\u05de\u05dd][\u05d0-\u05ea]*', re.S)
 
 
 def is_blocked(entry):
