@@ -2100,6 +2100,146 @@ def apply(g):
     g["main"] = lambda: upgraded_main(g)
 
 
+# ==================================================
+# צינתוק על אירוע חריג מאוד (שלוחה 1, בריצה השעתית)
+# ==================================================
+TZINTUK_PROMPT = """
+אתה עורך משמרת בקו חדשות חרדי. לפניך ידיעות מהשעה האחרונה בלבד.
+קבע אם קרה אירוע חריג ודרמטי במיוחד שמצדיק להקפיץ את המאזינים בצינתוק.
+דוגמאות שכן: הכרזה פוליטית מכרעת (כמו הכרזת ראש מפלגה על כניסה או פרישה מהמרוץ, פירוק קואליציה, הכרעה על בחירות),
+תקיפה גדולה או חריגה של ישראל או נגד ישראל, אסון כבד, פיגוע רב נפגעים, החלטה דרמטית של הממשלה או של בית המשפט העליון.
+דוגמאות שלא: חדשות רגילות, התפתחות במו"מ שממשיך, ציטוט או התבטאות, סקר, תאונה רגילה, ידיעה בודדת שלא אומתה.
+תנאים מחייבים: האירוע מופיע לפחות בשתי ידיעות נפרדות ממקורות שונים, והוא חדש ולא התפתחות קטנה של אירוע ישן.
+אל תמציא דבר שלא כתוב בידיעות. בספק, החזר false.
+החזר JSON בלבד: {"alert": true או false, "topic": "נושא האירוע בכמה מילים", "reason": "משפט אחד"}
+"""
+TZINTUK_STATE_NAME = "tzintuk_state.txt"
+TZINTUK_MAX_PER_DAY = 2
+TZINTUK_MIN_GAP_HOURS = 3
+
+
+def tzintuk_state_path():
+    return f"ivr2:/{POLL_EXT}/{TZINTUK_STATE_NAME}"
+
+
+def tzintuk_load(token):
+    text = yemot_download_text(token, tzintuk_state_path())
+    try:
+        return json.loads(text) if text else {}
+    except Exception:
+        return {}
+
+
+def tzintuk_judge(g, now_il, raw_items):
+    """מחזיר {"topic":...} אם יש אירוע חריג מאוד שאפשר לצנתק עליו, אחרת None. לא שולח כלום."""
+    token = os.environ.get("YEMOT_TOKEN", "")
+    api_key = os.environ.get("GEMINI_API_KEY", "")
+    phones = os.environ.get("TZINTUK_PHONES", "").strip()
+    if not (token and api_key and phones):
+        print("Tzintuk: disabled (missing YEMOT_TOKEN, GEMINI_API_KEY or TZINTUK_PHONES).")
+        return None
+    if now_il.hour >= 23 or now_il.hour < 6:
+        print("Tzintuk: night hours, not checking.")
+        return None
+    recent = [i for i in raw_items if (now_il - i["time_obj"]).total_seconds() <= 75 * 60]
+    if len(recent) < 2:
+        return None
+    state = tzintuk_load(token)
+    today = now_il.date().isoformat()
+    count = state.get("count", 0) if state.get("date") == today else 0
+    if count >= TZINTUK_MAX_PER_DAY:
+        print("Tzintuk: daily limit reached.")
+        return None
+    try:
+        last = datetime.fromisoformat(state["last"]) if state.get("last") else None
+        if last and (now_il - last).total_seconds() < TZINTUK_MIN_GAP_HOURS * 3600:
+            print("Tzintuk: too soon after the previous one.")
+            return None
+    except Exception:
+        pass
+    text = "\n---\n".join(i["news_content"].replace("---", " ") for i in recent)
+    prev = state.get("topic", "")
+    prompt = TZINTUK_PROMPT + (f"\nהאירוע האחרון שכבר צונתק עליו: {prev}. אל תחזיר true על אותו אירוע." if prev else "")
+    try:
+        client = g["genai"].Client(api_key=api_key)
+        resp = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            config=g["types"].GenerateContentConfig(
+                system_instruction=prompt, temperature=0.0, response_mime_type="application/json"),
+            contents=text)
+        data = json.loads(resp.text or "{}")
+    except Exception as e:
+        print(f"Tzintuk: judge failed: {e}")
+        return None
+    print(f"Tzintuk judge: {data}")
+    if isinstance(data, dict) and data.get("alert") is True and data.get("topic"):
+        return {"topic": str(data["topic"])[:120]}
+    return None
+
+
+def tzintuk_send(now_il, alert, test=False):
+    """שולח צינתוק דרך ה-API של ימות המשיח ושומר סימון רק אם הוא הצליח."""
+    token = os.environ.get("YEMOT_TOKEN", "")
+    phones = os.environ.get("TZINTUK_PHONES", "").strip()
+    param = os.environ.get("TZINTUK_PARAM", "phones").strip() or "phones"
+    if not (token and phones):
+        print("Tzintuk: missing YEMOT_TOKEN or TZINTUK_PHONES.")
+        return False
+    data = {"token": token, param: phones}
+    caller = os.environ.get("TZINTUK_CALLER_ID", "").strip()
+    if caller:
+        data["callerId"] = caller
+    try:
+        res = requests.post(YEMOT_API + "RunTzintuk", data=data, timeout=60).json()
+    except Exception as e:
+        print(f"Tzintuk: send error: {e}")
+        return False
+    print(f"Tzintuk response: {res}")
+    if not (isinstance(res, dict) and res.get("responseStatus") == "OK"):
+        return False
+    if not test:
+        state = tzintuk_load(token)
+        today = now_il.date().isoformat()
+        count = state.get("count", 0) if state.get("date") == today else 0
+        new_state = {"date": today, "count": count + 1, "last": now_il.isoformat(),
+                     "topic": alert.get("topic", "")}
+        yemot_upload_bytes(token, f"ivr2:/{POLL_EXT}/", TZINTUK_STATE_NAME,
+                           json.dumps(new_state, ensure_ascii=False).encode("utf-8"))
+    return True
+
+
+
+def next_edition_number(token, folder):
+    """מספר הקובץ הבא בשלוחה. לא נסמך על רשימת הקבצים בלבד, כי היא לפעמים מתעכבת או חוזרת ריקה.
+    לוקח את הגבוה מבין הרשימה לבין מספר שנשמר בקובץ lastnum.txt, ובודק שהקובץ לא קיים כדי לא לדרוס."""
+    listed = 0
+    got_listing = False
+    try:
+        res = requests.post(YEMOT_API + "GetIVR2Dir",
+                            data={"token": token, "path": f"ivr2:/{folder}/"}, timeout=30).json()
+        files = res.get("files", []) if isinstance(res, dict) else []
+        for file in files:
+            found = re.findall(r"\d+", file.get("name", ""))
+            if found:
+                listed = max(listed, int(found[0]))
+        got_listing = bool(files)
+    except Exception as e:
+        print(f"Folder {folder}: file listing failed: {e}")
+    saved = 0
+    text = yemot_download_text(token, f"ivr2:/{folder}/lastnum.txt")
+    if text and text.strip().isdigit():
+        saved = int(text.strip())
+    if not got_listing and not saved:
+        return None
+    number = max(listed, saved) + 1
+    for _ in range(50):
+        if yemot_download_text(token, f"ivr2:/{folder}/{str(number).zfill(3)}.wav") is None:
+            return str(number).zfill(3)
+        number += 1
+    return None
+
+
+
 def build_ai_text(entry, source_url, published):
     """הטקסט שנשלח לעורך: כותרת ותקציר מלאים, כולל פיסוק, שמות לועזיים ושעה."""
     def clean(text):
@@ -2168,6 +2308,11 @@ def upgraded_main(g):
 
     g["run_truth_segment"](now_il)
     g["run_weekly_polls"](now_il, state)
+
+    if os.environ.get("TZINTUK_TEST") == "1":
+        # בדיקה ידנית בלבד: שולח צינתוק אחד ולא נספר במגבלה היומית
+        print("Tzintuk test requested.")
+        tzintuk_send(now_il, {"topic": "test"}, test=True)
 
     for folder, category in g["categories"].items():
         allowed = scheduled_hours.get(str(folder))
@@ -2257,6 +2402,12 @@ def upgraded_main(g):
             continue
 
         raw_items.sort(key=lambda x: x["time_obj"])
+        tz_alert = None
+        if str(folder) == "1":
+            try:
+                tz_alert = tzintuk_judge(g, now_il, raw_items)
+            except Exception as e:
+                print(f"Tzintuk check failed: {e}")
         # "---" משמש כמפריד, לכן מוסר מתוך הידיעות עצמן
         raw_text = "\n---\n".join(i["news_content"].replace("---", " ") for i in raw_items)
 
@@ -2283,15 +2434,10 @@ def upgraded_main(g):
             audio.export(wav_name, format="wav")
 
             token = os.environ.get("YEMOT_TOKEN", "")
-            res = requests.post(g["YEMOT_API"] + "GetIVR2Dir",
-                                data={"token": token, "path": f"ivr2:/{folder}/"},
-                                timeout=30).json()
-            max_number = 0
-            for file in res.get("files", []):
-                found = re.findall(r'\d+', file.get("name", ""))
-                if found:
-                    max_number = max(max_number, int(found[0]))
-            new_number = str(max_number + 1).zfill(3)
+            new_number = next_edition_number(token, folder)
+            if new_number is None:
+                print(f"Folder {folder}: could not determine a safe file number. Not uploading.")
+                continue
 
             with open(wav_name, "rb") as f:
                 upload = requests.post(
@@ -2302,6 +2448,7 @@ def upgraded_main(g):
             if upload.get("responseStatus") == "OK":
                 upload_ok = True
                 print(f"Uploaded to folder {folder}/{new_number}.wav: OK")
+                yemot_upload_bytes(token, f"ivr2:/{folder}/", "lastnum.txt", str(int(new_number)).encode("utf-8"))
             else:
                 print(f"Yemot upload failed for folder {folder}: {upload}")
         except Exception as e:
@@ -2317,6 +2464,13 @@ def upgraded_main(g):
         old_news.extend(new_fingerprints)
         old_news_set.update(new_fingerprints)
         save_history(old_news)
+
+        if str(folder) == "1" and tz_alert:
+            try:
+                print(f"Tzintuk: sending for: {tz_alert['topic']}")
+                tzintuk_send(now_il, tz_alert)
+            except Exception as e:
+                print(f"Tzintuk send failed: {e}")
 
         if str(folder) == "1":
             state["skipped_for_shabbat"] = False
