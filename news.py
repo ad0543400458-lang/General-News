@@ -17,8 +17,18 @@ import time
 
 async def create_tts(text, output_file):
     # ניתן לשנות את הקצב (למשל "+10%" להאצה קלה, "+15%" להאצה משמעותית יותר, או "-10%" להאטה)
-    communicate = edge_tts.Communicate(text, "he-IL-AvriNeural", rate="+12%")
-    await communicate.save(output_file)
+    last_error = None
+    for attempt in range(1, 4):
+        try:
+            communicate = edge_tts.Communicate(text, "he-IL-AvriNeural", rate="+12%")
+            await communicate.save(output_file)
+            return
+        except Exception as e:
+            last_error = e
+            print(f"TTS attempt {attempt}/3 failed: {e}")
+            if attempt < 3:
+                await asyncio.sleep(5 * attempt)
+    raise last_error
 
 # ===========================
 # הגדרות כלליות
@@ -2113,6 +2123,7 @@ TZINTUK_PROMPT = """
 אל תמציא דבר שלא כתוב בידיעות. בספק, החזר false.
 החזר JSON בלבד: {"alert": true או false, "topic": "נושא האירוע בכמה מילים", "reason": "משפט אחד"}
 """
+TZINTUK_DEFAULT_LIST = "tzl:111"   # רשימת הצינתוק של שלוחה 9. אפשר לשנות כאן, או דרך המשתנה TZINTUK_PHONES
 TZINTUK_STATE_NAME = "tzintuk_state.txt"
 TZINTUK_MAX_PER_DAY = 2
 TZINTUK_MIN_GAP_HOURS = 3
@@ -2134,7 +2145,7 @@ def tzintuk_judge(g, now_il, raw_items):
     """מחזיר {"topic":...} אם יש אירוע חריג מאוד שאפשר לצנתק עליו, אחרת None. לא שולח כלום."""
     token = os.environ.get("YEMOT_TOKEN", "")
     api_key = os.environ.get("GEMINI_API_KEY", "")
-    phones = os.environ.get("TZINTUK_PHONES", "").strip()
+    phones = os.environ.get("TZINTUK_PHONES", "").strip() or TZINTUK_DEFAULT_LIST
     if not (token and api_key and phones):
         print("Tzintuk: disabled (missing YEMOT_TOKEN, GEMINI_API_KEY or TZINTUK_PHONES).")
         return None
@@ -2180,7 +2191,7 @@ def tzintuk_judge(g, now_il, raw_items):
 def tzintuk_send(now_il, alert, test=False):
     """שולח צינתוק דרך ה-API של ימות המשיח ושומר סימון רק אם הוא הצליח."""
     token = os.environ.get("YEMOT_TOKEN", "")
-    phones = os.environ.get("TZINTUK_PHONES", "").strip()
+    phones = os.environ.get("TZINTUK_PHONES", "").strip() or TZINTUK_DEFAULT_LIST
     param = os.environ.get("TZINTUK_PARAM", "phones").strip() or "phones"
     if not (token and phones):
         print("Tzintuk: missing YEMOT_TOKEN or TZINTUK_PHONES.")
