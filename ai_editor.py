@@ -587,7 +587,11 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
 אם אין אפילו ידיעה אחת שמתאימה לשלוחה, החזר בדיוק את המילה NO_NEWS ושום דבר אחר.
 """
         system_prompt += extra_rules(folder)
-        if folder_num in ("1", "6", "7", "8"):
+        prompt_without_freshness = system_prompt
+        # מהדורת חצות ומוצאי שבת מסכמות יום שלם, ולכן כלל הטריות לא חל עליהן
+        skip_freshness = folder_num == "1" and (current_hour == 0 or first_after_shabbat)
+        fresh_applied = folder_num in ("1", "6", "7", "8") and not skip_freshness
+        if fresh_applied:
             system_prompt += freshness_rule(now_dt, current_hour, folder_num)
         if folder_num == "1" and items_count > 3:
             system_prompt += HEADLINES_RULE
@@ -626,6 +630,15 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                 raw_output = response.text.strip()
 
                 # אין ידיעות מתאימות - לא מחזירים כלום (בלי פתיח וסיום)
+                if (not raw_output or "NO_NEWS" in raw_output) and folder_num == "1" and items_count >= 10 \
+                        and fresh_applied and attempt < total_attempts:
+                    # הרבה ידיעות ושום מהדורה: ניסיון חוזר אחד בלי כלל הטריות
+                    print("No news despite many items, retrying once without the freshness rule...")
+                    system_prompt = prompt_without_freshness
+                    fresh_applied = False
+                    if folder_num == "1" and items_count > 3:
+                        system_prompt += HEADLINES_RULE
+                    continue
                 if not raw_output or "NO_NEWS" in raw_output:
                     print("Gemini found no suitable news for this folder.")
                     return ""
