@@ -2428,6 +2428,21 @@ def upgraded_main(g):
                 print(f"Tzintuk check failed: {e}")
         # "---" משמש כמפריד, לכן מוסר מתוך הידיעות עצמן
         raw_text = "\n---\n".join(i["news_content"].replace("---", " ") for i in raw_items)
+        if str(folder) in ("6", "7", "8"):
+            # בשלוחות האלה לא מקריאים שעות פרסום, ולכן העורך לא מקבל את התאריך והשעה שבסוגריים.
+            # במקומם: סימון רק לידיעה מיום קודם, והסדר הכרונולוגי (הישנה ראשונה).
+            def _plain(item):
+                body = re.sub(r"^\[[^\]]*\]\s*", "", item["news_content"]).replace("---", " ")
+                days = (now_il.date() - item["time_obj"].astimezone(TIMEZONE).date()).days
+                if (now_il - item["time_obj"]).total_seconds() < 12 * 3600:
+                    return body  # פחות מחצי יממה: עדיין "היום", גם אם עבר חצות
+                if days == 1:
+                    return "(מאתמול) " + body
+                if days > 1:
+                    return f"(מלפני {days} ימים) " + body
+                return body
+            raw_text = ("הידיעות מסודרות מהישנה לחדשה, והאחרונה היא העדכנית ביותר.\n"
+                        + "\n---\n".join(_plain(i) for i in raw_items))
 
         try:
             print(f"Processing Folder {folder} ({category['name']}) with AI, {len(raw_items)} items...")
