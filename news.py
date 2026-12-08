@@ -2221,7 +2221,7 @@ def tzintuk_send(now_il, alert, test=False):
         count = state.get("count", 0) if state.get("date") == today else 0
         new_state = {"date": today, "count": count + 1, "last": now_il.isoformat(),
                      "topic": alert.get("topic", "")}
-        yemot_upload_bytes(token, f"ivr2:/{POLL_EXT}/", TZINTUK_STATE_NAME,
+        yemot_upload_bytes(token, f"ivr2:/{POLL_EXT}/{TZINTUK_STATE_NAME}", TZINTUK_STATE_NAME,
                            json.dumps(new_state, ensure_ascii=False).encode("utf-8"))
     return True
 
@@ -2481,7 +2481,7 @@ def upgraded_main(g):
             if upload.get("responseStatus") == "OK":
                 upload_ok = True
                 print(f"Uploaded to folder {folder}/{new_number}.wav: OK")
-                yemot_upload_bytes(token, f"ivr2:/{folder}/", "lastnum.txt", str(int(new_number)).encode("utf-8"))
+                yemot_upload_bytes(token, f"ivr2:/{folder}/lastnum.txt", "lastnum.txt", str(int(new_number)).encode("utf-8"))
             else:
                 print(f"Yemot upload failed for folder {folder}: {upload}")
         except Exception as e:
