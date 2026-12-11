@@ -173,6 +173,14 @@ NO_HEADLINES_RULE = """
 """
 
 
+COUNT_RULE = """
+
+שורת ספירה (חובה בשלוחה 1): בשורה הראשונה של הפלט כתוב בדיוק ITEMS= ואחריו מספר הידיעות העצמאיות שנכנסו בפועל
+למהדורה, אחרי הסינון והאיחוד. אחריה שורה ריקה, ואחריה המהדורה עצמה. אם אין ידיעה מתאימה, כתוב רק NO_NEWS.
+שורה זו נמחקת אוטומטית ואינה מוקראת.
+"""
+
+
 def check_facts(client, news_text, draft, folder):
     """הגהה: משווה את המהדורה לידיעות המקור. אם משהו נכשל, מחזיר את הטיוטה."""
     from google.genai import types
@@ -296,6 +304,52 @@ def speak_times(text):
     return text
 
 
+# ==================================================
+# הגייה: מילון החלפות להקראה (אפשר להוסיף שורות)
+# ==================================================
+# (כתיב במקור, כתיב להקראה, האם להסיר "ה" הידיעה שלפניו כי הצורה החדשה כבר מוגדרת)
+PRONUNCIATION = [
+    ('מנכ"לית', 'מנהלת כללית', True),
+    ('סמנכ"ל', 'סגן מנהל כללי', True),
+    ('מנכ"ל', 'מנהל כללי', True),
+    ('שב"כ', 'שירות הביטחון הכללי', True),
+    ('בג"ץ', 'בגץ', False),
+    ('מד"א', 'מגן דוד אדום', True),
+    ('רמ"י', 'רשות מקרקעי ישראל', True),
+    ('ארה"ב', 'ארצות הברית', False),
+    ('נאט"ו', 'נאטו', False),
+    ('אונר"א', 'אונרא', False),
+    ('ראשל"צ', 'ראשון לציון', False),
+    ('ת"א', 'תל אביב', False),
+    ('פ"ת', 'פתח תקווה', False),
+    ('קמ"ש', 'קילומטר בשעה', False),
+    ('ק"מ', 'קילומטר', False),
+    ('מ"ר', 'מטר רבוע', False),
+    ('ש"ח', 'שקלים', False),
+    ('ע"י', 'על ידי', False),
+]
+_PREFIX = r'((?:[הובלמכש]){0,2})'
+
+
+def apply_pronunciation(text):
+    """מחליף ראשי תיבות ומילים שמנועי הקראה משבשים. מתחשב בתחיליות כמו ב, ל, ה, ו."""
+    text = text.replace("\u05f4", '"')
+    for src, dst, drop_article in PRONUNCIATION:
+        def repl(m, dst=dst, drop=drop_article):
+            prefix = m.group(1)
+            if drop and prefix.endswith("\u05d4"):
+                prefix = prefix[:-1]
+            return prefix + dst
+        text = re.sub(r'(?<![\u05d0-\u05ea])' + _PREFIX + re.escape(src) + r'(?![\u05d0-\u05ea])', repl, text)
+    # וושינגטון: בלי הכפלת ו' ההגייה נשברת
+    text = re.sub(r'(?<![\u05d0-\u05ea])([בלמהכש]?)\u05d5\u05e9\u05d9\u05e0\u05d2\u05d8\u05d5\u05df',
+                  lambda m: m.group(1) + "\u05d5\u05d5\u05e9\u05d9\u05e0\u05d2\u05d8\u05d5\u05df", text)
+    # "מנהל" כמנהל (מְנַהֵל), למשל "מנהל בית החולים", "מנהל משא ומתן"
+    text = re.sub(r'(?<![\u05d0-\u05ea])((?:[הובלמכש]){0,2})\u05de\u05e0\u05d4\u05dc(?![\u05d0-\u05ea])',
+                  lambda m: m.group(1) + "\u05de\u05b0\u05e0\u05b7\u05d4\u05b5\u05dc", text)
+    return text
+
+
 def prepare_text_for_tts(text):
     """שיפורי הקראה מינימליים: ניקוי תווי עיצוב והמרת ראשי תיבות נפוצים"""
     if not text:
@@ -324,6 +378,7 @@ def prepare_text_for_tts(text):
     for abbr, full in replacements.items():
         text = text.replace(abbr, full)
 
+    text = apply_pronunciation(text)
     text = re.sub(r'([.,])([^\s\d"])', r'\1 \2', text)
     text = re.sub(r'\n{3,}', '\n\n', text)
     return text.strip()
@@ -354,8 +409,8 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
         clean_time_str = edition_time_str.replace("מהדורת ", "")
         exact_time_str = now_dt.strftime("%H:%M")
 
-        if folder_num == "1":
-            if items_count <= 3:
+        def folder1_texts(count):
+            if count <= 3:
                 intro_text = f"השעה {clean_time_str} אתם מאזינים לעדכון קצר."
                 outro_text = "עד כאן."
             else:
@@ -386,7 +441,10 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     "עד כאן המהדורה. אנו מאחלים למאזיננו ולכל עם ישראל "
                     "שבת שלום ושקטה. נשוב בעזרת השם במוצאי השבת."
                 )
+            return intro_text, outro_text
 
+        if folder_num == "1":
+            intro_text, outro_text = folder1_texts(items_count)
         elif folder_num == "5":
             intro_text = f"עדכון תחזית, השעה {clean_time_str}."
             outro_text = "עד כאן עדכון התחזית."
@@ -608,6 +666,8 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
 אם אין אפילו ידיעה אחת שמתאימה לשלוחה, החזר בדיוק את המילה NO_NEWS ושום דבר אחר.
 """
         system_prompt += extra_rules(folder)
+        if folder_num == "1":
+            system_prompt += COUNT_RULE
         prompt_without_freshness = system_prompt
         # מהדורת חצות ומוצאי שבת מסכמות יום שלם, ולכן כלל הטריות לא חל עליהן
         skip_freshness = folder_num == "1" and (current_hour == 0 or first_after_shabbat)
@@ -651,6 +711,15 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     raise RuntimeError("Gemini returned an empty response after all attempts.")
 
                 raw_output = response.text.strip()
+                actual_count = items_count
+                if folder_num == "1":
+                    m_count = re.match(r"\s*ITEMS\s*=\s*(\d+)\s*", raw_output)
+                    if m_count:
+                        actual_count = int(m_count.group(1))
+                        raw_output = raw_output[m_count.end():].strip()
+                        print(f"Items in edition: {actual_count} (raw items: {items_count}).")
+                    else:
+                        print("Items count line missing, using raw count.")
 
                 # אין ידיעות מתאימות - לא מחזירים כלום (בלי פתיח וסיום)
                 if (not raw_output or "NO_NEWS" in raw_output) and folder_num == "1" and items_count >= 10 \
@@ -667,7 +736,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     return ""
 
                 # שלוחה 1 עם יותר מ-3 ידיעות: חלק הכותרות חובה. אם חסר, מנסים פעם אחת נוספת
-                if with_headlines and "כותרות" not in raw_output[:120]:
+                if with_headlines and actual_count > 3 and "כותרות" not in raw_output[:120]:
                     print("Headlines section missing, asking once more...")
                     try:
                         again = client.models.generate_content(
@@ -681,6 +750,10 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                         again_text = (again.text or "").strip()
                         if again_text and "NO_NEWS" not in again_text and "כותרות" in again_text[:120]:
                             raw_output = again_text
+                            m_again = re.match(r"\s*ITEMS\s*=\s*(\d+)\s*", raw_output)
+                            if m_again:
+                                actual_count = int(m_again.group(1))
+                                raw_output = raw_output[m_again.end():].strip()
                         else:
                             print("Headlines still missing, keeping the first draft.")
                     except Exception as e:
@@ -697,6 +770,8 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     return ""
 
                 print("Successfully generated news using gemini-3.5-flash-lite")
+                if folder_num == "1":
+                    intro_text, outro_text = folder1_texts(actual_count)
                 return f"{intro_text}\n\n{body}\n\n{outro_text}"
 
             except Exception as e:
