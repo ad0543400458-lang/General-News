@@ -1734,20 +1734,66 @@ EXTRA_SOURCES = {
           gnews("site:hm-news.co.il when:1d"), gnews("site:kipa.co.il when:1d"),
           gnews("site:srugim.co.il when:1d"),
           gnews("מבזק site:bhol.co.il when:1d"), gnews("מבזק site:kikar.co.il when:1d"),
-          gnews("מבזק site:jdn.co.il when:1d"), gnews("מבזק site:hm-news.co.il when:1d")],
+          gnews("מבזק site:jdn.co.il when:1d"), gnews("מבזק site:hm-news.co.il when:1d"),
+          gnews("מבזק site:ynet.co.il when:1d"),
+          gnews("מבזק site:walla.co.il when:1d"),
+          gnews("מבזק site:n12.co.il when:1d"),
+          gnews("מבזק site:mako.co.il when:1d"),
+          gnews("מבזק site:maariv.co.il when:1d"),
+          gnews("מבזק site:kan.org.il when:1d"),
+          gnews("מבזק site:c14.co.il when:1d"),
+          gnews("מבזק site:13tv.co.il when:1d"),
+          gnews("מבזק site:srugim.co.il when:1d"),
+          gnews("מבזק site:kipa.co.il when:1d"),
+          gnews("מבזק site:inn.co.il when:1d"),
+          gnews("מבזק site:globes.co.il when:1d"),
+          gnews("מבזק site:calcalist.co.il when:1d"),
+          gnews("מבזק site:haredim10.co.il when:1d"),
+          gnews("מבזק site:yeshiva.org.il when:1d"),
+          gnews("מבזק site:davar1.co.il when:1d"),
+          gnews("מבזק site:newsil.co.il when:1d"),
+          gnews("מבזק site:kolchai.co.il when:1d"),
+          gnews("מבזק site:0404.co.il when:1d"),
+          gnews("מבזק site:kolhair.co.il when:1d")],
     "5": [JERUSALEM_WEATHER, gnews("השירות המטאורולוגי when:1d"),
-          gnews("תחזית site:inn.co.il when:1d"), gnews("מזג אוויר site:kipa.co.il when:1d")],
+          gnews("תחזית site:inn.co.il when:1d"), gnews("מזג אוויר site:kipa.co.il when:1d"),
+          gnews("תחזית מזג אוויר site:ynet.co.il when:1d"),
+          gnews("תחזית מזג אוויר site:walla.co.il when:1d"),
+          gnews("תחזית מזג אוויר site:n12.co.il when:1d"),
+          gnews("תחזית מזג אוויר site:maariv.co.il when:1d"),
+          gnews("תחזית מזג אוויר site:israelhayom.co.il when:1d"),
+          gnews("תחזית מזג אוויר site:kan.org.il when:1d"),
+          gnews("תחזית מזג אוויר site:c14.co.il when:1d"),
+          gnews("תחזית מזג אוויר site:mako.co.il when:1d")],
     "6": [INN, YNET_FLASH, gnews("נתיבי ישראל חסימה when:1d"), gnews("רכבת ישראל when:1d"),
           gnews("הרכבת הקלה when:1d"), gnews("משרד התחבורה when:1d"),
           gnews("נתיבי איילון when:1d"),
           gnews("תנועה כבישים site:bhol.co.il when:1d"), gnews("תנועה כבישים site:kikar.co.il when:1d"),
-          gnews("תאונה חסימה site:jdn.co.il when:1d")],
+          gnews("תאונה חסימה site:jdn.co.il when:1d"),
+          gnews("תאונה חסימה פקק site:ynet.co.il when:1d"),
+          gnews("תאונה חסימה פקק site:walla.co.il when:1d"),
+          gnews("תאונה חסימה פקק site:n12.co.il when:1d"),
+          gnews("תאונה חסימה פקק site:maariv.co.il when:1d"),
+          gnews("תאונה חסימה פקק site:kolhair.co.il when:1d"),
+          gnews("תאונה חסימה פקק site:kikar.co.il when:1d"),
+          gnews("תאונה חסימה פקק site:hm-news.co.il when:1d"),
+          gnews("תאונה חסימה פקק site:c14.co.il when:1d"),
+          gnews("תאונה חסימה פקק site:inn.co.il when:1d")],
     "7": [GLOBES_REALESTATE, GLOBES_HOME, gnews("מחירי הדירות ירידה when:2d"),
           gnews("הלמס מחירי הדירות when:7d"), gnews("מחיר למשתכן when:2d"),
           gnews("פרויקט חדש דירות when:2d"), gnews("אישור תוכנית בנייה יחידות דיור when:2d"),
           gnews("שכונה חדשה יחידות דיור when:2d"), gnews("היתרי בנייה when:7d"),
           gnews("מכרז קרקעות רמ\"י דירות when:3d"), gnews("התחדשות עירונית פרויקט when:2d"),
-          gnews("ועדה מחוזית אישרה יחידות דיור when:2d")],
+          gnews("ועדה מחוזית אישרה יחידות דיור when:2d"),
+          gnews("נדלן דירות מחירים site:calcalist.co.il when:2d"),
+          gnews("נדלן דירות מחירים site:themarker.com when:2d"),
+          gnews("נדלן דירות מחירים site:bizportal.co.il when:2d"),
+          gnews("נדלן דירות מחירים site:globes.co.il when:2d"),
+          gnews("נדלן דירות מחירים site:maariv.co.il when:2d"),
+          gnews("נדלן דירות מחירים site:ynet.co.il when:2d"),
+          gnews("נדלן דירות מחירים site:kikar.co.il when:2d"),
+          gnews("נדלן דירות מחירים site:bhol.co.il when:2d"),
+          gnews("נדלן דירות מחירים site:jdn.co.il when:2d")],
     "8": [gnews('"רמת שלמה" when:2d'), gnews('"רמת שלמה" site:bhol.co.il'),
           gnews('"רמת שלמה" site:kikar.co.il'), gnews('"רמת שלמה" site:jerusalem.muni.il'),
           gnews("שדרות גולדה מאיר ירושלים when:2d"),
@@ -1769,6 +1815,7 @@ TRUSTED_DOMAINS = [
     "maariv.co.il", "israelhayom.co.il", "inn.co.il", "srugim.co.il", "kipa.co.il", "mako.co.il",
     "n12.co.il", "13tv.co.il", "c14.co.il", "globes.co.il", "calcalist.co.il", "themarker.com",
     "bizportal.co.il", "ice.co.il", "bhol.co.il", "kikar.co.il", "jdn.co.il",
+    "haredim10.co.il", "yeshiva.org.il", "davar1.co.il", "newsil.co.il", "kolchai.co.il", "0404.co.il",
     "hm-news.co.il", "kolhair.co.il", "glz.co.il",
 ]
 
@@ -1832,7 +1879,7 @@ INSIGHT_PROMPT = """
   מותר לבקר טענה או גישה, ואסור לייחס שנאה, רשעות או כוונות רעות לאדם או לקבוצה. אל תמציא נתונים סטטיסטיים, ציטוטים או שמות.
   אם אין לך מספר מתועד בוודאות, תאר בלי מספר.
 - אם אין תובנה כזו שאתה יכול לבסס, החזר ids ריק.
-החזר JSON בלבד: {"ids": [מספרי הכותרות שהנושא נשען עליהן], "text": "הקטע"}
+החזר JSON בלבד: {"ids": [מספרי הכותרות שהנושא נשען עליהן], "topic": "הנושא בכמה מילים", "text": "הקטע"}
 """
 
 INSIGHT_CHECK = """
@@ -1940,10 +1987,20 @@ def apply(g):
 """
 
     original_truth = g["run_truth_segment"]
+    truth_state = {}
+    TRUTH_TOPICS_PATH = "ivr2:/2/truth_topics.txt"
+
+    def load_truth_topics(token):
+        try:
+            data = json.loads(read_text(token, TRUTH_TOPICS_PATH) or "[]")
+            return [str(x) for x in data] if isinstance(data, list) else []
+        except Exception:
+            return []
 
     def run_truth_segment(now_il):
         forced = os.environ.get("TRUTH_FORCE") == "1"
-        if not forced and not 14 <= now_il.hour <= 22:
+        # פעם בשבוע: בימי ראשון, מהשעה 14. אם לא הצליח, ינסה שוב בשעות הבאות של אותו יום.
+        if not forced and not (now_il.weekday() == 6 and 14 <= now_il.hour <= 22):
             return
         token = os.environ.get("YEMOT_TOKEN", "")
         marker = read_text(token, f"ivr2:/2/truth_{now_il:%Y%m%d}.txt") if token else None
@@ -1956,6 +2013,14 @@ def apply(g):
         finally:
             if not forced:
                 os.environ.pop("TRUTH_FORCE", None)
+        # זוכרים את הנושא רק אחרי שהקטע באמת עלה, כדי לא לחזור עליו בשבועות הבאים
+        topic = truth_state.pop("topic", None)
+        if topic and token:
+            after = read_text(token, f"ivr2:/2/truth_{now_il:%Y%m%d}.txt")
+            if after and "האמת" in after:
+                topics = load_truth_topics(token)
+                topics.append(topic)
+                write_text(token, TRUTH_TOPICS_PATH, json.dumps(topics[-15:], ensure_ascii=False))
 
     g["run_truth_segment"] = run_truth_segment
 
@@ -1976,7 +2041,12 @@ def apply(g):
             print("Truth insight: not enough headlines from today.")
             return None
         lines = "\n".join(f"{i['id']}. {i['title']}" for i in items)
-        prompt = INSIGHT_PROMPT + "\nהכותרות:\n" + lines
+        prompt = INSIGHT_PROMPT
+        done = load_truth_topics(os.environ.get("YEMOT_TOKEN", ""))
+        if done:
+            prompt += ("\nנושאים שכבר טופלו בקטעים קודמים. אל תבחר באותו עניין, גם לא בניסוח אחר ומזווית אחרת:\n- "
+                       + "\n- ".join(done) + "\n")
+        prompt += "\nהכותרות:\n" + lines
         by_id = {i["id"]: i for i in items}
         try:
             data = ask(client, prompt, 0.5) or {}
@@ -1996,6 +2066,9 @@ def apply(g):
         except Exception as e:
             print(f"Truth insight failed: {e}")
             return None
+        topic = str(data.get("topic") or "").strip()[:80]
+        if topic:
+            truth_state["topic"] = topic
         return "האמת שמאחורי הפוליטיקה.\n\n" + text, [i["link"] for i in used if i["link"]]
 
     sector = """
@@ -2015,8 +2088,9 @@ def apply(g):
     g["TRUTH_HEADLINE_SOURCES"].extend(haredi_headlines)
     g["POLL_HEADLINE_SOURCES"].extend(haredi_headlines)
 
+    # קודם תובנה בסגנון הסבר, ורק אם אין, שני ציטוטים מהכותרות
     g["truth_from_headlines"] = lambda client, now_il: (
-        original_from_headlines(client, now_il) or truth_insight(client, now_il))
+        truth_insight(client, now_il) or original_from_headlines(client, now_il))
 
     # ---------- שלוחות 3 ו-4 ----------
     original_validate = g["validate_poll_item"]
@@ -2146,7 +2220,8 @@ TZINTUK_PROMPT = """
 דוגמאות שכן: הכרזה פוליטית מכרעת (כמו הכרזת ראש מפלגה על כניסה או פרישה מהמרוץ, פירוק קואליציה, הכרעה על בחירות),
 תקיפה גדולה או חריגה של ישראל או נגד ישראל, אסון כבד, פיגוע רב נפגעים, החלטה דרמטית של הממשלה או של בית המשפט העליון.
 דוגמאות שלא: חדשות רגילות, התפתחות במו"מ שממשיך, ציטוט או התבטאות או ביקורת (גם של שגריר או איש ציבור זר), סקר,
-תוכנית כלכלית או רפורמה, מעצר או חקירה, תאונה, חדשות חוץ (גם אם יש פצועים) שאין להן השפעה ישירה על ישראל, ידיעה בודדת שלא אומתה.
+תוכנית כלכלית או רפורמה, מעצר או חקירה, תאונה, חדשות חוץ (גם אם יש פצועים) שאין להן השפעה ישירה על ישראל, ידיעה בודדת שלא אומתה,
+מינוי, טקס או השבעה, וכן הודעה על כוונה או על צעד עתידי ("מחר יובא לאישור", "בכוונת", "צפוי"). צינתוק רק על דבר שכבר קרה בפועל.
 תנאים מחייבים: האירוע מופיע לפחות בשתי ידיעות נפרדות ממקורות שונים, והוא חדש ולא התפתחות קטנה של אירוע ישן.
 תן ציון חומרה מ-1 עד 10. 9 ומעלה רק לאירוע שהוא כותרת ראשית בכל התקשורת, כזה שרוב המאזינים ירצו לדעת עליו מיד
 (למשל מלחמה, תקיפה גדולה, אסון כבד, פיגוע רב נפגעים, נפילת ממשלה, הכרזה מכרעת על בחירות או על מהלך פוליטי היסטורי).
