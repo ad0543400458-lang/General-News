@@ -405,7 +405,8 @@ def prepare_text_for_tts(text):
 
 
 def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
-                      first_after_shabbat=False, last_before_shabbat=False):
+                      first_after_shabbat=False, last_before_shabbat=False,
+                      holiday=None, lead_hint=""):
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -451,16 +452,44 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                 else:
                     intro_text = "אתם מאזינים, למהדורת החדשות בחדשות המידע."
 
-            # המהדורה הראשונה אחרי שבת - פתיח מיוחד (רק פעם אחת)
+            # ברכת החג בפתיח (חול המועד, חנוכה, פורים)
+            hol = holiday or {}
+            if hol.get("greeting"):
+                intro_text = hol["greeting"] + " " + intro_text
+
+            # המהדורה הראשונה אחרי שבת/חג - פתיח מיוחד (רק פעם אחת)
             if first_after_shabbat:
-                intro_text = "שבוע טוב! אתם מאזינים למהדורת מוצאי שבת המורחבת, סיכום חדשות השבת."
+                after = hol.get("after_kind", "shabbat")
+                if after == "chag":
+                    intro_text = "מועדים לשמחה! אתם מאזינים למהדורת מוצאי החג המורחבת, סיכום החדשות."
+                elif after == "fast":
+                    intro_text = "אתם מאזינים למהדורת מוצאי הצום המורחבת, סיכום החדשות."
+                else:
+                    intro_text = "שבוע טוב! אתם מאזינים למהדורת מוצאי שבת המורחבת, סיכום חדשות השבת."
 
             # המהדורה האחרונה לפני שבת - סיום מיוחד
             if last_before_shabbat:
-                outro_text = (
-                    "עד כאן המהדורה. אנו מאחלים למאזיננו ולכל עם ישראל "
-                    "שבת שלום ושקטה. נשוב בעזרת השם במוצאי השבת."
-                )
+                nk = hol.get("next_kind", "shabbat")
+                if nk == "chag":
+                    outro_text = (
+                        "עד כאן המהדורה. אנו מאחלים למאזיננו ולכל עם ישראל "
+                        "חג שמח וכשר. נשוב בעזרת השם במוצאי החג."
+                    )
+                elif nk == "shabbat_chag":
+                    outro_text = (
+                        "עד כאן המהדורה. אנו מאחלים למאזיננו ולכל עם ישראל "
+                        "שבת שלום וחג שמח. נשוב בעזרת השם במוצאי החג."
+                    )
+                elif nk == "fast":
+                    outro_text = (
+                        "עד כאן המהדורה. אנו מאחלים למאזיננו ולכל עם ישראל "
+                        "צום קל ומועיל. נשוב בעזרת השם במוצאי הצום."
+                    )
+                else:
+                    outro_text = (
+                        "עד כאן המהדורה. אנו מאחלים למאזיננו ולכל עם ישראל "
+                        "שבת שלום ושקטה. נשוב בעזרת השם במוצאי השבת."
+                    )
             return intro_text, outro_text
 
         if folder_num == "1":
@@ -688,6 +717,14 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
         system_prompt += extra_rules(folder)
         if folder_num == "1":
             system_prompt += COUNT_RULE
+            if lead_hint:
+                system_prompt += (
+                    "\n\nכלל פתיחה מחייב: ידיעה זו כבר הוגדרה כדרמטית במיוחד וגרמה להתראה מיידית למאזינים: "
+                    + str(lead_hint) +
+                    "\nהיא חייבת לפתוח את המהדורה ולהיות הידיעה הראשונה, לפני כל ידיעה אחרת, "
+                    "גם אם ידיעות אחרות מופיעות לפניה. אם יש כמה דיווחים על אותו אירוע, אחד אותם לידיעה אחת פותחת. "
+                    "אם בין הידיעות אין אחת שמתאימה לנושא הזה, התעלם מכלל זה.\n"
+                )
         prompt_without_freshness = system_prompt
         # מהדורת חצות ומוצאי שבת מסכמות יום שלם, ולכן כלל הטריות לא חל עליהן
         skip_freshness = folder_num == "1" and (current_hour == 0 or first_after_shabbat)
