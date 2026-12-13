@@ -55,21 +55,88 @@ def get_sunset(day):
         sunset = TIMEZONE.localize(sunset)
     return sunset.astimezone(TIMEZONE)
 
+def _jcal(day):
+    from zmanim.hebrew_calendar.jewish_calendar import JewishCalendar
+    return JewishCalendar(day, in_israel=True)
+
+YOM_TOV_NAMES = {"rosh_hashana", "yom_kippur", "succos", "shemini_atzeres", "simchas_torah", "pesach", "shavuos"}
+
+def _stop_kind(day):
+    """סוג יום ללא מהדורות: shabbat / chag / fast / None. (חג = יום טוב; צום = יום כיפור ותשעה באב)"""
+    try:
+        j = _jcal(day)
+        kinds = set()
+        if day.weekday() == 5:
+            kinds.add("shabbat")
+        sig = None
+        try:
+            sig = j.significant_day()
+        except Exception:
+            sig = None
+        if sig in YOM_TOV_NAMES:
+            kinds.add("fast" if (j.jewish_month == 7 and j.jewish_day == 10) else "chag")
+        if sig == "tisha_beav":
+            kinds.add("fast")
+        if "chag" in kinds and "shabbat" in kinds:
+            return "shabbat_chag"
+        for k in ("chag", "fast", "shabbat"):
+            if k in kinds:
+                return k
+    except Exception as ex:
+        print(f"Holiday check failed: {ex}")
+        return "shabbat" if day.weekday() == 5 else None
+    return None
+
+def _stop_window(day):
+    """חלון ללא מהדורות ליום day: מהדלקת נרות בערב שלפניו ועד צאת היום."""
+    start = get_sunset(day - timedelta(days=1)) - timedelta(minutes=40)
+    end = get_sunset(day) + timedelta(minutes=50)
+    return start, end
+
+def stop_kind_now(now_il):
+    """אם עכשיו בתוך חלון שבת/חג/צום: מחזיר את סוגו, אחרת None."""
+    today = now_il.date()
+    for d in (today, today + timedelta(days=1)):
+        kind = _stop_kind(d)
+        if kind:
+            start, end = _stop_window(d)
+            if start <= now_il < end:
+                return kind
+    return None
+
 def is_shabbat_time(now_il):
-    """True מהדלקת נרות בשישי ועד צאת השבת בשבת בערב."""
-    weekday = now_il.weekday()
+    """True בשבת, בחג וביום צום (תשעה באב, יום כיפור): מהדלקת נרות ועד צאת היום."""
+    kind = stop_kind_now(now_il)
+    if kind:
+        print(f"Stop window ({kind}) active.")
+    return kind is not None
 
-    if weekday == 4:      # שישי
-        friday = now_il.date()
-    elif weekday == 5:    # שבת
-        friday = now_il.date() - timedelta(days=1)
-    else:
-        return False
-
-    start = get_sunset(friday) - timedelta(minutes=40)
-    end = get_sunset(friday + timedelta(days=1)) + timedelta(minutes=50)
-    print(f"Shabbat window: {start:%a %H:%M} - {end:%a %H:%M}")
-    return start <= now_il < end
+def holiday_info(now_il):
+    """פרטי חג להתאמת פתיח וסיום: ברכה בחול המועד/חנוכה/פורים, סוג השבתה הבא, וסוג ההשבתה שהסתיימה."""
+    info = {}
+    try:
+        today = now_il.date()
+        j = _jcal(today)
+        if _stop_kind(today):
+            pass
+        elif j.is_chol_hamoed():
+            info["greeting"] = "גוט מויעד!"
+        elif j.is_chanukah():
+            info["greeting"] = "חנוכה שמח!"
+        elif j.jewish_month in (12, 13) and j.jewish_day in (14, 15) and not _stop_kind(today) \
+                and (j.jewish_month == (13 if j.is_jewish_leap_year() else 12)):
+            info["greeting"] = "פריילעכן פורים!"
+        nxt = now_il + timedelta(hours=1)
+        info["next_kind"] = stop_kind_now(nxt)
+        # מה הסתיים לאחרונה: היום (אם כבר הסתיים) או אתמול
+        for d in (today, today - timedelta(days=1)):
+            k = _stop_kind(d)
+            if k and _stop_window(d)[1] <= now_il:
+                info["after_kind"] = {"shabbat": "shabbat", "chag": "chag", "shabbat_chag": "chag", "fast": "fast"}[k]
+                break
+    except Exception as ex:
+        print(f"holiday_info failed: {ex}")
+    return info
 
 # ===========================
 # ניהול היסטוריה
@@ -2293,7 +2360,7 @@ def tzintuk_judge(g, now_il, raw_items):
     except Exception:
         severity = 0
     if isinstance(data, dict) and data.get("alert") is True and severity >= 9 and data.get("topic"):
-        return {"topic": str(data["topic"])[:120]}
+        return {"topic": str(data["topic"])[:120], "reason": str(data.get("reason", ""))[:240]}
     return None
 
 
@@ -2380,15 +2447,17 @@ def build_ai_text(entry, source_url, published):
 
 
 def shabbat_start_if_just_ended(g, now_il):
-    """אם עכשיו בתוך כשעה מצאת השבת, מחזיר את שעת כניסת השבת. אחרת None.
+    """אם עכשיו בתוך כשעה מצאת שבת/חג/צום, מחזיר את שעת תחילת ההשבתה. אחרת None.
     זיהוי לפי השעון בלבד, כך שהמהדורה המיוחדת תעלה גם אם state.json לא נשמר בין ריצות."""
-    if now_il.weekday() != 5:
-        return None
     day = now_il.date()
-    end = g["get_sunset"](day) + timedelta(minutes=50)
-    start = g["get_sunset"](day - timedelta(days=1)) - timedelta(minutes=40)
+    if not g["_stop_kind"](day):
+        return None
+    start, end = g["_stop_window"](day)
     if end <= now_il < end + timedelta(minutes=70):
-        return start
+        d = day
+        while g["_stop_kind"](d - timedelta(days=1)):
+            d -= timedelta(days=1)
+        return g["_stop_window"](d)[0]
     return None
 
 
@@ -2551,7 +2620,10 @@ def upgraded_main(g):
             edition = g["edit_news_with_ai"](
                 raw_text, folder, current_hour=now_il.hour, TIMEZONE=TIMEZONE,
                 first_after_shabbat=(first_after_shabbat and str(folder) == "1"),
-                last_before_shabbat=last_before_shabbat)
+                last_before_shabbat=last_before_shabbat,
+                holiday=(g["holiday_info"](now_il) if str(folder) == "1" else None),
+                lead_hint=((tz_alert or {}).get("topic", "") + " - " + (tz_alert or {}).get("reason", "")
+                           if (str(folder) == "1" and tz_alert) else ""))
         except Exception as e:
             print(f"AI editing failed for folder {folder}: {e}")
             continue
