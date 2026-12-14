@@ -439,16 +439,27 @@ def prepare_text_for_tts(text):
 _CAT_NAMES = (r'בפוליטיקה|פוליטיקה|בביטחון|בבטחון|ביטחון|בטחון|חדשות החוץ|בחדשות החוץ|חדשות כלליות|בחדשות כלליות|'
               r'כלכלה ונדל"ן|כלכלה ונדלן|בכלכלה|בתחבורה|תחבורה|בעולם התורה והחרדים|במשפט|בבריאות|בחינוך|בטכנולוגיה|בקהילה')
 
+def _strip_cat_from(rest):
+    """מסיר שם קטגוריה בתחילת rest: כשורה לבדה (גם בלי פיסוק או עם עיצוב), או כפתיח שאחריו נקודה, נקודתיים, פסיק או מקף."""
+    plain = r'[\s\*#_>\-–—]*'
+    # שורה שלמה שהיא שם קטגוריה בלבד
+    m = re.match(r'^' + plain + r'(?:' + _CAT_NAMES + r')' + plain + r'[.:,;!]*' + plain + r'(?:\n|$)', rest)
+    if m:
+        return rest[m.end():]
+    # שם קטגוריה ואחריו פיסוק ואז הידיעה באותה שורה
+    m = re.match(r'^' + plain + r'(?:' + _CAT_NAMES + r')\s*(?:[.:;]|,|\s[-–—])\s*', rest)
+    if m:
+        return rest[m.end():]
+    return rest
+
+
 def strip_first_category_name(text):
-    """מסיר את שם הקטגוריה הראשונה בגוף המהדורה (נאמר רק לפני הקטגוריות הבאות).
-    מסיר רק כשהשם עומד לבדו כשורה או כמשפט קצר ("בביטחון." / "בביטחון:")."""
-    pat = r'(?:' + _CAT_NAMES + r')\s*[.:]\s*'
+    """מסיר את שם הקטגוריה הראשונה בגוף המהדורה (נאמר רק לפני הקטגוריות הבאות)."""
     m = re.search(r'ועכשיו בהרחבה\s*[.:]?\s*', text)
     if m:
-        rest = text[m.end():]
-        new_rest = re.sub(r'^\s*' + pat, '', rest, count=1)
-        return text[:m.end()] + new_rest
-    return re.sub(r'^\s*' + pat, '', text, count=1)
+        return text[:m.end()] + _strip_cat_from(text[m.end():])
+    return _strip_cat_from(text)
+
 
 def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
