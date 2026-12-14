@@ -425,6 +425,21 @@ def prepare_text_for_tts(text):
     return text.strip()
 
 
+
+_CAT_NAMES = (r'בפוליטיקה|פוליטיקה|בביטחון|בבטחון|ביטחון|בטחון|חדשות החוץ|בחדשות החוץ|חדשות כלליות|בחדשות כלליות|'
+              r'כלכלה ונדל"ן|כלכלה ונדלן|בכלכלה|בתחבורה|תחבורה|בעולם התורה והחרדים|במשפט|בבריאות|בחינוך|בטכנולוגיה|בקהילה')
+
+def strip_first_category_name(text):
+    """מסיר את שם הקטגוריה הראשונה בגוף המהדורה (נאמר רק לפני הקטגוריות הבאות).
+    מסיר רק כשהשם עומד לבדו כשורה או כמשפט קצר ("בביטחון." / "בביטחון:")."""
+    pat = r'(?:' + _CAT_NAMES + r')\s*[.:]\s*'
+    m = re.search(r'ועכשיו בהרחבה\s*[.:]?\s*', text)
+    if m:
+        rest = text[m.end():]
+        new_rest = re.sub(r'^\s*' + pat, '', rest, count=1)
+        return text[:m.end()] + new_rest
+    return re.sub(r'^\s*' + pat, '', text, count=1)
+
 def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint=""):
@@ -850,6 +865,8 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                 if "NO_NEWS" in raw_output:
                     return ""
 
+                if folder_num == "1":
+                    raw_output = strip_first_category_name(raw_output)
                 body = prepare_text_for_tts(raw_output)
 
                 if len(body) < 40:
