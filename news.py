@@ -2146,6 +2146,16 @@ def apply(g):
 (למשל האם לצרף את החרדים לממשלה). שאל על הדילמה האמיתית שהמאזין החרדי מתלבט בה, בניסוח שמתאים לעולמו
 (למשל האם אתה תומך בכך שנלך עם השמאל בהקמת ממשלה). אל תנסח שאלה או אפשרות שמזלזלת בציבור החרדי, בהחלטת מפלגות חרדיות
 או בדעת רבנים. שמור על שלוש אפשרויות מאוזנות ועל כל שאר כללי הסקר וההימור.
+
+תוקף ההימור (חשוב מאוד): ההימור נשאר פתוח לפחות ארבעה ימים עד שיעלה הימור חדש, והתוצאה נחשפת רק אחר כך.
+לכן בחר רק אירוע שיוכרע בעוד חמישה ימים ומעלה (ועד כחודש). אל תבחר אירוע שעלול להיות מוכרע היום, מחר או בימים הקרובים,
+ואל תבחר אירוע שנקבע לתאריך קרוב. אם הידיעה על האירוע בת כמה ימים, ודא לפי הכותרות האחרונות שלא קרה בינתיים
+משהו שהכריע אותו או שינה אותו. עדיף אירוע שיש לו תאריך עתידי ידוע וברור.
+אם אין אירוע כזה, החזר null בשדה ההימור.
+
+חזרתיות: בסוף הכותרות מופיעים סקרים והימורים שכבר עלו בשבועות האחרונים. אל תחזור על אותו נושא או אותו רעיון, גם בניסוח אחר,
+אלא אם הנסיבות השתנו באופן ממשי (תוצאה חדשה, התפתחות מהותית), ואז שאל על ההתפתחות החדשה בלבד ולא על אותה שאלה.
+העדף נושא חדש.
 """
     g["POLL_PROMPT_NO_SEARCH"] = g["POLL_PROMPT_NO_SEARCH"] + sector
     g["POLL_PROMPT"] = g["POLL_PROMPT"] + sector
@@ -2185,6 +2195,27 @@ def apply(g):
                     item = dict(item, evidence_headline=h)
                     break
         return original_validate(item, now_il, is_bet, headlines)
+
+    def poll_history_path():
+        return f"ivr2:/{g['POLL_EXT']}/poll_history.txt"
+
+    def load_poll_history(token):
+        if not token:
+            return []
+        try:
+            txt = read_text(token, poll_history_path())
+            data = json.loads(txt) if txt else []
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def save_poll_history(token, kind, question, week):
+        try:
+            hist = load_poll_history(token)
+            hist.append({"d": week, "kind": "סקר" if kind == "poll" else "הימור", "q": question})
+            write_text(token, poll_history_path(), json.dumps(hist[-30:], ensure_ascii=False))
+        except Exception as e:
+            print(f"Poll history save failed: {e}")
 
     def run_weekly_polls(now_il, state):
         week = poll_slot(now_il)
@@ -2236,6 +2267,7 @@ def apply(g):
                 if g["publish_poll"](token, ext, item, label, not g["POLLS_LIVE"]):
                     if g["POLLS_LIVE"]:
                         write_text(token, marker, "published")
+                        save_poll_history(token, key, item["question"], week)
                         state[f"done_{key}"] = week
                         g["save_state"](state)
                 else:
@@ -2246,9 +2278,17 @@ def apply(g):
     def poll_research(client, headlines, now_il):
         """כמו המקורית, עם פלט JSON מובנה, ניסיונות חוזרים והדפסת התשובה כשהיא לא נקראת."""
         use_search = g["POLLS_USE_SEARCH"]
+        hist_block = ""
+        try:
+            hist = load_poll_history(os.environ.get("YEMOT_TOKEN", ""))
+            if hist:
+                hist_block = ("\n\nסקרים והימורים שכבר עלו בשבועות האחרונים (אל תחזור עליהם):\n"
+                              + "\n".join(f"- ({x.get('kind')}) {x.get('q')}" for x in hist[-14:]) + "\n")
+        except Exception as e:
+            print(f"Poll history load failed: {e}")
         prompt = ((g["POLL_PROMPT"] if use_search else g["POLL_PROMPT_NO_SEARCH"])
                   .replace("__TODAY__", now_il.strftime("%d.%m.%Y"))
-                  .replace("__HEADLINES__", "\n".join(f"- {h}" for h in headlines)))
+                  .replace("__HEADLINES__", "\n".join(f"- {h}" for h in headlines) + hist_block))
         cfg = {"temperature": 0.3}
         if use_search:
             cfg["tools"] = [g["types"].Tool(google_search=g["types"].GoogleSearch())]
