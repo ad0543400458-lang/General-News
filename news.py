@@ -1902,10 +1902,30 @@ _CAMERA_IN_PRIVATE_RE = re.compile(
     '\u05de\u05e6\u05dc[\u05de\u05dd][\u05d0-\u05ea]*.{0,50}' + _PLACES + '|' + _PLACES + '.{0,50}\u05de\u05e6\u05dc[\u05de\u05dd][\u05d0-\u05ea]*', re.S)
 
 
+# ספורט ובידור: ידיעה שעוסקת בהם נזרקת לפני העורך. זמרים נחסמים אלא אם הידיעה מציינת שהם חרדים או חסידיים.
+_SPORT_WORDS = ["כדורגל", "כדורסל", "כדורעף", "כדוריד", "טניס", "ליגת האלופות", "ליגת העל", "מונדיאל", "אולימפיאדה",
+                "אולימפי", "פורמולה 1", "NBA", "NFL", "הפועל תל אביב", "הפועל באר שבע", "הפועל ירושלים",
+                "מכבי תל אביב", "מכבי חיפה", "בית\"ר ירושלים", "נבחרת ישראל בכדור", "שחקן כדורגל", "שחקני כדורגל",
+                "מאמן הנבחרת", "גביע המדינה", "אליפות אירופה", "אליפות העולם", "יורוליג", "רכיבת אופניים"]
+_ENT_ALWAYS = ["זמרת", "זמרות", "אירוויזיון", "אלבום חדש", "קליפ חדש", "ריאליטי", "האח הגדול", "הישרדות", "מאסטר שף",
+               "הכוכב הבא", "הוליווד", "נטפליקס", "פרסי האוסקר", "אוסקר", "גראמי", "פסטיבל סרטים", "שחקנית", "דוגמנית",
+               "סלבס", "סלב", "ידוענים", "ידוען", "רכילות", "להקה", "הופעה של", "קונצרט"]
+_ENT_SINGER = ["זמר", "זמרים", "להיט", "שיר חדש", "מוזיקאי", "ראפר", "די ג'יי"]
+_HAREDI_MUSIC_OK = re.compile(r'חרדי|חסידי|ברסלב|מרדכי בן דוד|אברהם פריד|מוזיקה יהודית')
+_SPORT_RE = re.compile(r'(?<![א-ת])[הובלמכש]{0,2}(?:' + "|".join(re.escape(x) for x in _SPORT_WORDS + _ENT_ALWAYS) + r')(?:ים|ות|ה|ו|ת|ם)?(?![א-ת])')
+_SINGER_RE = re.compile(r'(?<![א-ת])[הובלמכש]{0,2}(?:' + "|".join(re.escape(x) for x in _ENT_SINGER) + r')(?:ים|ות|ה|ו|ת|ם)?(?![א-ת])')
+
+
+def is_sport_or_entertainment(text):
+    if _SPORT_RE.search(text):
+        return True
+    return bool(_SINGER_RE.search(text) and not _HAREDI_MUSIC_OK.search(text))
+
+
 def is_blocked(entry):
     text = f"{entry.get('title', '')} {entry.get('summary', '')}"
     text = re.sub(r'<[^>]+>', ' ', text)
-    return bool(_BLOCK_RE.search(text) or _CAMERA_IN_PRIVATE_RE.search(text))
+    return bool(_BLOCK_RE.search(text) or _CAMERA_IN_PRIVATE_RE.search(text) or is_sport_or_entertainment(text))
 
 
 def is_trusted(entry):
