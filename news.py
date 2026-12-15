@@ -2521,6 +2521,106 @@ def shabbat_start_if_just_ended(g, now_il):
     return None
 
 
+
+# ==================================================
+# תחזית אמיתית מנתוני מודל (Open-Meteo, חינמי וללא מפתח)
+# ==================================================
+WEATHER_CITIES = [("ירושלים", 31.77, 35.21), ("תל אביב", 32.08, 34.78), ("חיפה", 32.79, 34.99),
+                  ("באר שבע", 31.25, 34.79), ("אילת", 29.56, 34.95), ("טבריה", 32.79, 35.53)]
+_WEEKDAYS_HE = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]
+
+
+def _weather_desc(code):
+    try:
+        c = int(code)
+    except Exception:
+        return ""
+    if c == 0:
+        return "בהיר"
+    if c in (1, 2):
+        return "מעונן חלקית"
+    if c == 3:
+        return "מעונן"
+    if c in (45, 48):
+        return "ערפל"
+    if 51 <= c <= 57:
+        return "טפטוף"
+    if 61 <= c <= 67:
+        return "גשם"
+    if 71 <= c <= 77:
+        return "שלג"
+    if 80 <= c <= 82:
+        return "ממטרים"
+    if c in (85, 86):
+        return "ממטרי שלג"
+    if c >= 95:
+        return "סופת רעמים"
+    return ""
+
+
+def weather_item(now_il):
+    """פריט ידיעה עם תחזית אמיתית לארבעה ימים בכמה ערים, מנתוני מודל. מחזיר None אם המקור לא זמין."""
+    try:
+        params = {
+            "latitude": ",".join(str(c[1]) for c in WEATHER_CITIES),
+            "longitude": ",".join(str(c[2]) for c in WEATHER_CITIES),
+            "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,"
+                     "wind_speed_10m_max,weather_code",
+            "timezone": "Asia/Jerusalem", "forecast_days": 4,
+        }
+        data = None
+        for attempt in range(3):
+            try:
+                resp = requests.get("https://api.open-meteo.com/v1/forecast", params=params, timeout=25)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    break
+                print(f"Weather API status {resp.status_code}")
+            except Exception as e:
+                print(f"Weather API error: {e}")
+            time.sleep(3)
+        if data is None:
+            return None
+        if isinstance(data, dict):
+            data = [data]
+        lines = []
+        for (name, _, _), loc in zip(WEATHER_CITIES, data):
+            d = loc.get("daily") or {}
+            dates = d.get("time") or []
+            parts = []
+            for i, ds in enumerate(dates[:4]):
+                day = datetime.strptime(ds, "%Y-%m-%d").date()
+                label = "היום" if i == 0 else ("מחר" if i == 1 else "יום " + _WEEKDAYS_HE[day.weekday()])
+                tmax = d["temperature_2m_max"][i]
+                tmin = d["temperature_2m_min"][i]
+                rain = d["precipitation_sum"][i]
+                prob = d["precipitation_probability_max"][i]
+                wind = d["wind_speed_10m_max"][i]
+                desc = _weather_desc(d["weather_code"][i])
+                if tmax is None or tmin is None:
+                    continue
+                s = f"{label}: {desc + ', ' if desc else ''}מקסימום {round(tmax)}, מינימום {round(tmin)}"
+                if rain is not None and rain >= 0.5:
+                    s += f", גשם {rain:.0f} מ\"מ" if rain >= 1 else ", גשם קל"
+                    if prob is not None:
+                        s += f" (סיכוי {round(prob)} אחוז)"
+                elif prob is not None and prob >= 40:
+                    s += f", סיכוי לגשם {round(prob)} אחוז"
+                if wind is not None and wind >= 40:
+                    s += f", רוח חזקה עד {round(wind)} קמ\"ש"
+                parts.append(s)
+            if parts:
+                lines.append(f"{name} - " + "; ".join(parts))
+        if not lines:
+            return None
+        text = (f"[{now_il:%d.%m %H:%M}] תחזית מזג אוויר מנתוני מודל תחזית אוטומטי "
+                f"(לא פרסום של השירות המטאורולוגי), טמפרטורות במעלות צלזיוס:\n" + "\n".join(lines))
+        return {"time_obj": now_il, "news_content": text}
+    except Exception as e:
+        print(f"Weather item failed: {e}")
+        return None
+
+
 def upgraded_main(g):
     """כמו main המקורי. ההבדלים: טקסט מלא לעורך, וסינון אתרים בשלוחות 5-8."""
     TIMEZONE = g["TIMEZONE"]
@@ -2604,7 +2704,7 @@ def upgraded_main(g):
                     published = datetime(*item.published_parsed[:6], tzinfo=timezone.utc)
                     israel_time = published.astimezone(TIMEZONE)
                 else:
-                    israel_time = now_il
+                    continue  # ידיעה בלי תאריך פרסום לא נחשבת חדשה
 
                 age = (now_il - israel_time).total_seconds()
                 if age > max_age or age < -300:
@@ -2637,14 +2737,20 @@ def upgraded_main(g):
                     f"{folder}_{link}_{''.join(words[:8])}".encode("utf-8")).hexdigest()
 
                 is_extended = str(folder) == "1" and now_il.hour in extended
-                if not is_extended and (fingerprint in seen or fingerprint in old_news_set):
+                # מהדורה מורחבת רשאית לכלול ידיעות ששודרו קודם (סיכום היום), אבל בכל מקרה היא נרשמת כ"שודרה",
+                # כדי שהמהדורה הרגילה הבאה לא תחזור עליהן.
+                if fingerprint in seen or (not is_extended and fingerprint in old_news_set):
                     continue
                 seen.add(fingerprint)
-                if not is_extended:
-                    new_fingerprints.append(fingerprint)
+                new_fingerprints.append(fingerprint)
 
                 raw_items.append({"time_obj": israel_time,
                                   "news_content": build_ai_text(item, source, israel_time)})
+
+        if str(folder) == "5":
+            w_item = weather_item(now_il)
+            if w_item:
+                raw_items.append(w_item)
 
         if not raw_items:
             print(f"No new items for folder {folder}")
@@ -2657,6 +2763,9 @@ def upgraded_main(g):
                 tz_alert = tzintuk_judge(g, now_il, raw_items)
             except Exception as e:
                 print(f"Tzintuk check failed: {e}")
+            w_item = weather_item(now_il)
+            if w_item:
+                raw_items.append(w_item)
         # "---" משמש כמפריד, לכן מוסר מתוך הידיעות עצמן
         raw_text = "\n---\n".join(i["news_content"].replace("---", " ") for i in raw_items)
         if str(folder) in ("6", "7", "8"):
