@@ -2621,6 +2621,50 @@ def weather_item(now_il):
         return None
 
 
+
+PREV_EDITIONS_PATH = "ivr2:/1/prev_editions.txt"
+
+
+def load_prev_editions(token, now_il):
+    """טקסט המהדורות מהשעות האחרונות (עד 3, עד 8 שעות אחורה), כהקשר לעורך."""
+    if not token:
+        return ""
+    txt = yemot_download_text(token, PREV_EDITIONS_PATH)
+    if not txt:
+        return ""
+    try:
+        items = json.loads(txt)
+    except Exception:
+        return ""
+    out = []
+    for it in items[-3:]:
+        try:
+            ts = datetime.fromisoformat(it["ts"])
+            if (now_il - ts).total_seconds() > 8 * 3600:
+                continue
+            out.append(f"[מהדורת {ts:%H:%M}] {it['text']}")
+        except Exception:
+            continue
+    return "\n\n".join(out)
+
+
+def save_prev_edition(token, now_il, edition):
+    if not token or not edition:
+        return
+    items = []
+    txt = yemot_download_text(token, PREV_EDITIONS_PATH)
+    if txt:
+        try:
+            items = json.loads(txt)
+        except Exception:
+            items = []
+    body = re.sub(r"\s+", " ", edition).strip()[:1800]
+    items.append({"ts": now_il.isoformat(), "text": body})
+    items = items[-4:]
+    yemot_upload_bytes(token, PREV_EDITIONS_PATH, "prev_editions.txt",
+                       json.dumps(items, ensure_ascii=False).encode("utf-8"))
+
+
 def upgraded_main(g):
     """כמו main המקורי. ההבדלים: טקסט מלא לעורך, וסינון אתרים בשלוחות 5-8."""
     TIMEZONE = g["TIMEZONE"]
@@ -2785,6 +2829,12 @@ def upgraded_main(g):
             raw_text = ("הידיעות מסודרות מהישנה לחדשה, והאחרונה היא העדכנית ביותר.\n"
                         + "\n---\n".join(_plain(i) for i in raw_items))
 
+        prev_ctx = ""
+        if str(folder) == "1":
+            try:
+                prev_ctx = load_prev_editions(os.environ.get("YEMOT_TOKEN", ""), now_il)
+            except Exception as e:
+                print(f"Previous editions load failed: {e}")
         try:
             print(f"Processing Folder {folder} ({category['name']}) with AI, {len(raw_items)} items...")
             edition = g["edit_news_with_ai"](
@@ -2793,7 +2843,8 @@ def upgraded_main(g):
                 last_before_shabbat=last_before_shabbat,
                 holiday=(g["holiday_info"](now_il) if str(folder) == "1" else None),
                 lead_hint=((tz_alert or {}).get("topic", "") + " - " + (tz_alert or {}).get("reason", "")
-                           if (str(folder) == "1" and tz_alert) else ""))
+                           if (str(folder) == "1" and tz_alert) else ""),
+                previous_editions=prev_ctx)
         except Exception as e:
             print(f"AI editing failed for folder {folder}: {e}")
             continue
@@ -2841,6 +2892,12 @@ def upgraded_main(g):
         old_news.extend(new_fingerprints)
         old_news_set.update(new_fingerprints)
         save_history(old_news)
+
+        if str(folder) == "1":
+            try:
+                save_prev_edition(os.environ.get("YEMOT_TOKEN", ""), now_il, edition)
+            except Exception as e:
+                print(f"Previous edition save failed: {e}")
 
         if str(folder) == "1" and tz_alert:
             try:
