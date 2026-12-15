@@ -2525,8 +2525,8 @@ def shabbat_start_if_just_ended(g, now_il):
 # ==================================================
 # תחזית אמיתית מנתוני מודל (Open-Meteo, חינמי וללא מפתח)
 # ==================================================
-WEATHER_CITIES = [("ירושלים", 31.77, 35.21), ("תל אביב", 32.08, 34.78), ("חיפה", 32.79, 34.99),
-                  ("באר שבע", 31.25, 34.79), ("אילת", 29.56, 34.95), ("טבריה", 32.79, 35.53)]
+WEATHER_CITIES = [("ירושלים", 31.77, 35.21), ("בני ברק (מישור החוף)", 32.08, 34.83),
+                  ("חיפה (צפון)", 32.79, 34.99), ("באר שבע (דרום)", 31.25, 34.79)]
 _WEEKDAYS_HE = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]
 
 
@@ -2763,9 +2763,10 @@ def upgraded_main(g):
                 tz_alert = tzintuk_judge(g, now_il, raw_items)
             except Exception as e:
                 print(f"Tzintuk check failed: {e}")
-            w_item = weather_item(now_il)
-            if w_item:
-                raw_items.append(w_item)
+            if now_il.hour in (0, 7, 14, 19) or first_after_shabbat:
+                w_item = weather_item(now_il)
+                if w_item:
+                    raw_items.append(w_item)
         # "---" משמש כמפריד, לכן מוסר מתוך הידיעות עצמן
         raw_text = "\n---\n".join(i["news_content"].replace("---", " ") for i in raw_items)
         if str(folder) in ("6", "7", "8"):
