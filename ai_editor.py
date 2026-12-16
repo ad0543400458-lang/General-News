@@ -537,6 +537,7 @@ def strip_first_category_name(text):
 def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions=""):
+    print("ai_editor.py version: 33")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
