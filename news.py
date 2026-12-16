@@ -2707,11 +2707,42 @@ def upgraded_main(g):
         print("Tzintuk test requested.")
         tzintuk_send(now_il, {"topic": "test"}, test=True)
 
+    # הרצת חצי שעה (ניסיון חוזר): רצה רק על שלוחות שהמהדורה של השעה הנוכחית שלהן לא הושלמה
+    hour_key = now_il.strftime("%Y-%m-%d %H")
+    is_retry_run = now_il.minute >= 25
+    yemot_token = os.environ.get("YEMOT_TOKEN", "")
+
+    def done_path(f):
+        return f"ivr2:/{f}/done_marker.txt"
+
+    def is_done(f):
+        # הסימון נשמר בימות (ולא בקובץ מקומי), כדי שיישמר בין הרצות
+        if state.get(f"done_{f}") == hour_key:
+            return True
+        if not yemot_token:
+            return False
+        txt = yemot_download_text(yemot_token, done_path(f))
+        return bool(txt) and txt.strip() == hour_key
+
+    def mark_done(f):
+        state[f"done_{f}"] = hour_key
+        save_state(state)
+        if yemot_token:
+            try:
+                yemot_upload_bytes(yemot_token, done_path(f), "done_marker.txt", hour_key.encode("utf-8"))
+            except Exception as e:
+                print(f"Done marker save failed for folder {f}: {e}")
+
     for folder, category in g["categories"].items():
         allowed = scheduled_hours.get(str(folder))
         if allowed is not None and now_il.hour not in allowed:
             print(f"Skipping folder {folder} - not scheduled for hour {now_il.hour}")
             continue
+        if is_retry_run and is_done(folder):
+            print(f"Retry run: folder {folder} already completed for this hour. Skipping.")
+            continue
+        if is_retry_run:
+            print(f"Retry run: folder {folder} was not completed this hour. Trying again.")
 
         raw_items, new_fingerprints, seen = [], [], set()
         keywords = category.get("keywords", [])
@@ -2719,7 +2750,7 @@ def upgraded_main(g):
             keywords = TRAFFIC_KEYWORDS
 
         if str(folder) == "1":
-            max_age = extended.get(now_il.hour, 3600)
+            max_age = extended.get(now_il.hour, 5400 if is_retry_run else 3600)
             if first_after_shabbat and state.get("last_edition_ts"):
                 try:
                     last_ts = datetime.fromisoformat(state["last_edition_ts"])
@@ -2798,6 +2829,7 @@ def upgraded_main(g):
 
         if not raw_items:
             print(f"No new items for folder {folder}")
+            mark_done(folder)
             continue
 
         raw_items.sort(key=lambda x: x["time_obj"])
@@ -2851,6 +2883,8 @@ def upgraded_main(g):
 
         if not edition or len(edition.strip()) < 40:
             print(f"AI returned no valid edition for folder {folder}. Skipping upload.")
+            # הודעה תקינה של "אין חדשות מתאימות" נחשבת הושלמה, כדי שהרצת חצי השעה לא תנסה שוב
+            mark_done(folder)
             continue
 
         mp3_name, wav_name = f"news_{folder}.mp3", f"news_{folder}.wav"
@@ -2892,6 +2926,7 @@ def upgraded_main(g):
         old_news.extend(new_fingerprints)
         old_news_set.update(new_fingerprints)
         save_history(old_news)
+        mark_done(folder)
 
         if str(folder) == "1":
             try:
