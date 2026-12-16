@@ -121,6 +121,9 @@ def extra_rules(folder):
    לומדי תורה, בחורי ישיבות או את הציבור החרדי, פתח את המשפט שלך במעבר מפורש וקצר שמסמן שהדברים נגמרו, בניסוח משתנה בכל פעם,
    למשל: "אלה דבריו. אנו יודעים ומאמינים ש...", "כך טוען, אבל אצלנו יודעים ש...", "דברי בלע, ואנו מאמינים ש...", "אלה דבריו, אך אנו
    יודעים ש...". רק אז בא משפט התמיכה. המעבר מסמן שזו עמדת הקו, וכך המאזין לא ישמע את משפט התמיכה כאילו נאמר על ידי האומר.
+   המעבר והתמיכה באים אך ורק אחרי דברים שמבזים, תוקפים או מבקרים את לומדי התורה, בחורי הישיבות או הציבור החרדי עצמם (כמו כינויי
+   גנאי, דרישה לשלול תקציבים, או האשמה בנטל). לא אחרי: החלטה של מנהיג או מועצה חרדית, הצהרה פוליטית, מחלוקת בין מפלגות, ידיעה על
+   צה"ל, על ביטחון, על חוץ או על כל נושא אחר. "אנו יודעים ומאמינים" לא ייאמר לעולם על צה"ל, על ממשלה, על שרים או על ביטחון.
    המעבר והתמיכה באים רק אחרי דברי ביקורת או תקיפה על לומדי התורה והציבור החרדי. אחרי דברי תקיפה של נציג חרדי נגד אחרים,
    או אחרי ידיעה שאין בה תקיפה כזו, אל תוסיף כלום. לעולם אל תכתוב בגוף ראשון יחיד ("אני", "אוסיף", "לדעתי"): רק "אנו" במשפטי התמיכה.
 """
@@ -427,6 +430,11 @@ def apply_pronunciation(text):
     # וושינגטון: בלי הכפלת ו' ההגייה נשברת
     text = re.sub(r'(?<![\u05d0-\u05ea])([בלמהכש]?)\u05d5\u05e9\u05d9\u05e0\u05d2\u05d8\u05d5\u05df',
                   lambda m: m.group(1) + "\u05d5\u05d5\u05e9\u05d9\u05e0\u05d2\u05d8\u05d5\u05df", text)
+    # ממטרים (גשם): בלי ניקוד נקרא "מטרים" (יחידת אורך)
+    text = re.sub(r'(?<![\u05d0-\u05ea])((?:[הובלמכש]){0,2})\u05de\u05de\u05d8\u05e8\u05d9\u05dd(?![\u05d0-\u05ea])',
+                  lambda m: m.group(1) + "\u05de\u05b4\u05de\u05b0\u05d8\u05b8\u05e8\u05b4\u05d9\u05dd", text)
+    text = re.sub(r'(?<![\u05d0-\u05ea])((?:[הובלמכש]){0,2})\u05de\u05de\u05d8\u05e8\u05d9(?![\u05d0-\u05ea])',
+                  lambda m: m.group(1) + "\u05de\u05b4\u05de\u05b0\u05d8\u05b0\u05e8\u05b5\u05d9", text)
     # "מנהל" כמנהל (מְנַהֵל), למשל "מנהל בית החולים", "מנהל משא ומתן"
     text = re.sub(r'(?<![\u05d0-\u05ea])((?:[הובלמכש]){0,2})\u05de\u05e0\u05d4\u05dc(?![\u05d0-\u05ea])',
                   lambda m: m.group(1) + "\u05de\u05b0\u05e0\u05b7\u05d4\u05b5\u05dc", text)
@@ -483,6 +491,34 @@ def _strip_cat_from(rest):
     if m:
         return rest[m.end():]
     return rest
+
+
+_ATTACK_WORDS = re.compile(r'משתמט|פרזיט|עריק|נטל|שוויון בנטל|לשלול|לקצץ|סנקציות|קנס|להכריח|הוצאת|צווי גיוס|אכיפה|מעמסה|מקבלי גבייה|גנאי')
+_HAREDI_WORDS = re.compile(r'חרד|ישיב|לומדי|כולל|גיוס')
+_SUPPORT_RE = re.compile(r'(?:אנו|אנחנו) (?:יודעים ו)?מאמינים|אצלנו יודעים')
+_TRANSITION_RE = re.compile(r'^\s*(?:אלה|אלו) דבריה?ם?\.?\s*$|^\s*דברי בלע\.?\s*$|^\s*כך טוענים?\.?\s*$')
+
+
+def drop_unfit_support(text):
+    """מסיר משפט תמיכה ("אנו יודעים ומאמינים") אם לפניו אין תקיפה ברורה על לומדי תורה או הציבור החרדי.
+    משפט המעבר שלפניו ("אלה דבריהם.") מוסר איתו."""
+    parts = re.split(r'(?<=[.!?])\s+', text)
+    out = []
+    removed = 0
+    for i, sent in enumerate(parts):
+        if _SUPPORT_RE.search(sent):
+            context = " ".join(parts[max(0, i - 4):i])
+            if not (_ATTACK_WORDS.search(context) and _HAREDI_WORDS.search(context)):
+                # מסיר גם את משפט המעבר שלפניו, אם הוא קצר ובא מיד לפני
+                if out and _TRANSITION_RE.match(out[-1]):
+                    out.pop()
+                # ומתחיל חלק מהמשפט עצמו אם המעבר מוטמע בו
+                removed += 1
+                continue
+        out.append(sent)
+    if removed:
+        print(f"Removed {removed} unfit support sentence(s).")
+    return " ".join(out) if removed else text
 
 
 def remove_extra_label(text):
@@ -948,6 +984,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
 
                 if folder_num == "1":
                     raw_output = remove_extra_label(strip_first_category_name(raw_output))
+                    raw_output = drop_unfit_support(raw_output)
                 body = prepare_text_for_tts(raw_output)
 
                 if len(body) < 40:
