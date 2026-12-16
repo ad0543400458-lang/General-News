@@ -2675,6 +2675,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
+    print("news.py version: 33")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
@@ -2865,6 +2866,7 @@ def upgraded_main(g):
         if str(folder) == "1":
             try:
                 prev_ctx = load_prev_editions(os.environ.get("YEMOT_TOKEN", ""), now_il)
+                print(f"Previous editions context: {len(prev_ctx)} chars")
             except Exception as e:
                 print(f"Previous editions load failed: {e}")
         try:
