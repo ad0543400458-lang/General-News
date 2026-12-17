@@ -2622,6 +2622,55 @@ def weather_item(now_il):
 
 
 
+FLASH_PROMPT = """
+אתה עורך משמרת בקו חדשות חרדי. קרה אירוע חריג מאוד, והמאזינים קיבלו צינתוק. כתוב עדכון מיוחד קצר להקראה בקול.
+האירוע: {topic}. {reason}
+כללים:
+1. סכם את האירוע מתחילתו ועד מה שידוע ברגע זה, רק על סמך הידיעות שקיבלת והמהדורות הקודמות שמופיעות בסוף. אסור להמציא פרט, מספר, שם או ציטוט.
+   כלול: מה קרה, איפה ומתי, מספר נפגעים או היקף הנזק אם נמסר, תגובות רשמיות ופעולות כוחות הביטחון, וההתפתחויות האחרונות לפי סדר זמנים.
+2. אם יש פרטים שעדיין לא ידועים, אמור זאת במשפט קצר ("בשלב זה טרם נמסר...") ולא יותר.
+3. נפגעים: מספרים כפי שנמסרו בלבד, בלשון מכובדת ובלי תיאורים גרפיים. אם הנתונים סותרים בין ידיעות, אמור "על פי הדיווחים הראשוניים" וציין את הטווח.
+4. פתח במשפט אחד שמסכם את עיקר האירוע, ורק אחר כך הפרטים. כתוב משפטים קצרים וברורים, בלשון דיבור תקנית, מספרים במילים.
+5. אורך: מאה עשרים עד מאתיים וחמישים מילים, בלי כותרות, בלי רשימות ובלי סימני עיצוב.
+6. אל תוסיף דעה, ניתוח, משפטי תמיכה או הערכות. אל תקריא את שם האתר או המקור. אם נאמר שם של גורם רשמי, ציין את תפקידו כפי שכתוב בידיעות בלבד.
+7. אל תכלול תוכן שאינו הולם קהל שומר תורה ומצוות (בידור, ספורט, תיאורים לא צנועים).
+8. אם הידיעות אינן מאפשרות לכתוב עדכון אמין, החזר בדיוק: NO_NEWS
+"""
+
+
+def flash_edition(g, raw_text, alert, prev_ctx, now_il):
+    """עדכון מיוחד קצר על אירוע חריג (בריצת חצי השעה). מחזיר טקסט להקראה או ריק."""
+    import ai_editor
+    api_key = os.environ.get("GEMINI_API_KEY", "")
+    if not api_key:
+        return ""
+    system = FLASH_PROMPT.format(topic=alert.get("topic", ""), reason=alert.get("reason", ""))
+    contents = raw_text
+    if prev_ctx:
+        contents += "\n\n=== מהדורות קודמות (להקשר בלבד) ===\n" + prev_ctx
+    text = ""
+    for attempt, wait in enumerate((10, 20, 40), 1):
+        try:
+            client = g["genai"].Client(api_key=api_key)
+            resp = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                config=g["types"].GenerateContentConfig(system_instruction=system, temperature=0.2),
+                contents=contents)
+            text = (resp.text or "").strip()
+            break
+        except Exception as e:
+            print(f"Flash edition attempt {attempt}/3 failed: {e}")
+            if attempt < 3:
+                time.sleep(wait)
+    if not text or "NO_NEWS" in text:
+        return ""
+    body = ai_editor.prepare_text_for_tts(text)
+    spoken = ai_editor.spoken_time(now_il.hour, now_il.minute) or f"{now_il:%H:%M}"
+    intro = ai_editor.apply_pronunciation(f"עדכון מיוחד, השעה {spoken}.")
+    outro = "עד כאן העדכון המיוחד."
+    return f"{intro}\n\n{body}\n\n{outro}"
+
+
 PREV_EDITIONS_PATH = "ivr2:/1/prev_editions.txt"
 
 
@@ -2675,7 +2724,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 36")
+    print("news.py version: 39")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
@@ -2739,10 +2788,16 @@ def upgraded_main(g):
         if allowed is not None and now_il.hour not in allowed:
             print(f"Skipping folder {folder} - not scheduled for hour {now_il.hour}")
             continue
+        flash_mode = False
         if is_retry_run and is_done(folder):
-            print(f"Retry run: folder {folder} already completed for this hour. Skipping.")
-            continue
-        if is_retry_run:
+            if str(folder) == "1":
+                # המהדורה השעתית כבר עלתה: בריצת חצי השעה בודקים רק אם קרה אירוע חריג מאוד
+                flash_mode = True
+                print("Half-hour run: folder 1 already done. Checking for a major event only.")
+            else:
+                print(f"Retry run: folder {folder} already completed for this hour. Skipping.")
+                continue
+        elif is_retry_run:
             print(f"Retry run: folder {folder} was not completed this hour. Trying again.")
 
         raw_items, new_fingerprints, seen = [], [], set()
@@ -2763,6 +2818,8 @@ def upgraded_main(g):
                 # מהדורת מוצאי שבת מכסה את כל השבת, גם אם לא נשמר זמן המהדורה האחרונה
                 since = ((now_il - shabbat_start).total_seconds() + 3600) if shabbat_start else 30 * 3600
                 max_age = max(max_age, min(since, 36 * 3600))
+            if flash_mode:
+                max_age = 40 * 60   # רק מה שפורסם מאז המהדורה השעתית
         else:
             max_age = category.get("max_age_seconds", 21600)
 
@@ -2812,7 +2869,7 @@ def upgraded_main(g):
                 fingerprint = hashlib.md5(
                     f"{folder}_{link}_{''.join(words[:8])}".encode("utf-8")).hexdigest()
 
-                is_extended = str(folder) == "1" and now_il.hour in extended
+                is_extended = str(folder) == "1" and now_il.hour in extended and not flash_mode
                 # מהדורה מורחבת רשאית לכלול ידיעות ששודרו קודם (סיכום היום), אבל בכל מקרה היא נרשמת כ"שודרה",
                 # כדי שהמהדורה הרגילה הבאה לא תחזור עליהן.
                 if fingerprint in seen or (not is_extended and fingerprint in old_news_set):
@@ -2830,7 +2887,8 @@ def upgraded_main(g):
 
         if not raw_items:
             print(f"No new items for folder {folder}")
-            mark_done(folder)
+            if not flash_mode:
+                mark_done(folder)
             continue
 
         raw_items.sort(key=lambda x: x["time_obj"])
@@ -2840,7 +2898,10 @@ def upgraded_main(g):
                 tz_alert = tzintuk_judge(g, now_il, raw_items)
             except Exception as e:
                 print(f"Tzintuk check failed: {e}")
-            if now_il.hour in (0, 7, 14, 19) or first_after_shabbat:
+            if flash_mode and not tz_alert:
+                print("Half-hour run: no major event. Nothing published.")
+                continue
+            if (now_il.hour in (0, 7, 14, 19) or first_after_shabbat) and not flash_mode:
                 w_item = weather_item(now_il)
                 if w_item:
                     raw_items.append(w_item)
@@ -2871,14 +2932,18 @@ def upgraded_main(g):
                 print(f"Previous editions load failed: {e}")
         try:
             print(f"Processing Folder {folder} ({category['name']}) with AI, {len(raw_items)} items...")
-            edition = g["edit_news_with_ai"](
-                raw_text, folder, current_hour=now_il.hour, TIMEZONE=TIMEZONE,
-                first_after_shabbat=(first_after_shabbat and str(folder) == "1"),
-                last_before_shabbat=last_before_shabbat,
-                holiday=(g["holiday_info"](now_il) if str(folder) == "1" else None),
-                lead_hint=((tz_alert or {}).get("topic", "") + " - " + (tz_alert or {}).get("reason", "")
-                           if (str(folder) == "1" and tz_alert) else ""),
-                previous_editions=prev_ctx)
+            if flash_mode:
+                print(f"Flash edition for major event: {tz_alert['topic']}")
+                edition = flash_edition(g, raw_text, tz_alert, prev_ctx, now_il)
+            else:
+                edition = g["edit_news_with_ai"](
+                    raw_text, folder, current_hour=now_il.hour, TIMEZONE=TIMEZONE,
+                    first_after_shabbat=(first_after_shabbat and str(folder) == "1"),
+                    last_before_shabbat=last_before_shabbat,
+                    holiday=(g["holiday_info"](now_il) if str(folder) == "1" else None),
+                    lead_hint=((tz_alert or {}).get("topic", "") + " - " + (tz_alert or {}).get("reason", "")
+                               if (str(folder) == "1" and tz_alert) else ""),
+                    previous_editions=prev_ctx)
         except Exception as e:
             print(f"AI editing failed for folder {folder}: {e}")
             continue
@@ -2886,6 +2951,8 @@ def upgraded_main(g):
         if not edition or len(edition.strip()) < 40:
             print(f"AI returned no valid edition for folder {folder}. Skipping upload.")
             # הודעה תקינה של "אין חדשות מתאימות" נחשבת הושלמה, כדי שהרצת חצי השעה לא תנסה שוב
+            if flash_mode:
+                continue
             mark_done(folder)
             continue
 
@@ -2925,10 +2992,11 @@ def upgraded_main(g):
         if not upload_ok:
             continue
 
-        old_news.extend(new_fingerprints)
-        old_news_set.update(new_fingerprints)
-        save_history(old_news)
-        mark_done(folder)
+        if not flash_mode:
+            old_news.extend(new_fingerprints)
+            old_news_set.update(new_fingerprints)
+            save_history(old_news)
+            mark_done(folder)
 
         if str(folder) == "1":
             try:
@@ -2943,7 +3011,7 @@ def upgraded_main(g):
             except Exception as e:
                 print(f"Tzintuk send failed: {e}")
 
-        if str(folder) == "1":
+        if str(folder) == "1" and not flash_mode:
             state["skipped_for_shabbat"] = False
             state["last_edition_ts"] = now_il.isoformat()
             if first_after_shabbat:
