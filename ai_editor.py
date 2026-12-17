@@ -564,8 +564,8 @@ def drop_weather_headline(text):
 
 
 _FIT = {
-    "torah": re.compile(r'תורה|ישיב|הרב|רבי|רבנ|אדמו|חסיד|כולל|לומדי|גמרא|דף היומי|סיום|בית מדרש|גדולי|בחורי'),
-    "community": re.compile(r'חרד|דגל התורה|ש"ס|אגודת|יהדות התורה|גיוס|חינוך|בני ברק|ביתר|מאה שערים|העדה|קהילה|רבנות|ישיב|כולל|מוסדות'),
+    "torah": re.compile(r'תורה|ישיבות|ישיבה|ישיבת (?!סיעה|ממשלה|הממשלה|הכנסת|ועדה|מליאה|עשייה|הקואליציה)|הרב|רבי|רבנ|אדמו|חסיד|כולל|לומדי|גמרא|דף היומי|סיום|בית מדרש|גדולי|בחורי'),
+    "community": re.compile(r'חרד|דגל התורה|ש"ס|אגודת|יהדות התורה|גיוס|חינוך|בני ברק|ביתר|מאה שערים|העדה|קהילה|רבנות|ישיבות|ישיבה|כולל|מוסדות'),
     "traffic": re.compile(r'כביש|תנוע|תחבור|רכבת|אוטובוס|נתיב|צומת|גשר|חסימ|פקק|תאונ|מחלף|טיסה|טיסות|תעופה|נתב"ג|מסוף|נהג|נסיעה|חניה|מנהרה|אגד|רכבל|קו '),
     "economy": re.compile(r'כלכל|שקל|מיליון|מיליארד|מחיר|בורסה|ריבית|בנק|דולר|יורו|אג"ח|דיור|דירות|נדל|מניה|מניות|הכנסות|עסק|יצוא|ייצוא|מס |מסים|תקציב|אינפלציה|משק|שכר|רווח|הפסד|אוצר|רכש|השקעה|חברת'),
 }
@@ -594,7 +594,8 @@ def fix_category_fit(text):
         end = idx[n + 1] if n + 1 < len(idx) else len(lines)
         section = " ".join(lines[i + 1:end])
         kind = next((k for rx, k in _CAT_KIND if rx.match(name)), None)
-        if kind and not _FIT[kind].search(section):
+        probe = re.sub(r'(?:יהדות|דגל) התורה', ' ', section) if kind == "torah" else section
+        if kind and not _FIT[kind].search(probe):
             if prev_name in ("חדשות כלליות", "בחדשות כלליות"):
                 lines[i] = ""
             else:
@@ -607,6 +608,49 @@ def fix_category_fit(text):
         return text
     print(f"Re-filed {changed} misplaced category header(s) as general news.")
     return head + "\n".join(lines)
+
+
+def _words(s):
+    return set(w for w in re.findall(r'[\u05d0-\u05ea0-9]{3,}', s))
+
+
+def drop_repeated_sentences(text):
+    """מסיר משפט שחוזר כמעט במלואו בתוך שלושת המשפטים הסמוכים (כותרת ואחריה אותו תוכן), בגוף המהדורה בלבד.
+    נשאר המשפט הארוך יותר."""
+    m = re.search(r'ועכשיו בהרחבה\s*[.:]?\s*', text)
+    start = m.end() if m else 0
+    head, body = text[:start], text[start:]
+    paras = body.split("\n")
+    flat = []  # (para_index, sentence)
+    for pi, p in enumerate(paras):
+        for s in re.split(r'(?<=[.!?])\s+', p):
+            if s.strip():
+                flat.append([pi, s])
+    drop = set()
+    for i in range(len(flat)):
+        if i in drop:
+            continue
+        wi = _words(flat[i][1])
+        if len(wi) < 5:
+            continue
+        for j in range(i + 1, min(i + 4, len(flat))):
+            if j in drop:
+                continue
+            wj = _words(flat[j][1])
+            if len(wj) < 5:
+                continue
+            if len(wi & wj) / min(len(wi), len(wj)) >= 0.7:
+                drop.add(i if len(wi) <= len(wj) else j)
+                break
+    if not drop:
+        return text
+    print(f"Removed {len(drop)} repeated sentence(s).")
+    kept = {}
+    for k, (pi, s) in enumerate(flat):
+        if k not in drop:
+            kept.setdefault(pi, []).append(s)
+    out = [" ".join(kept.get(pi, [])) if paras[pi].strip() else paras[pi] for pi in range(len(paras))]
+    return head + "\n".join(out)
 
 
 def remove_extra_label(text):
@@ -625,7 +669,7 @@ def strip_first_category_name(text):
 def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions=""):
-    print("ai_editor.py version: 36")
+    print("ai_editor.py version: 39")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -1073,6 +1117,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
 
                 if folder_num == "1":
                     raw_output = fix_category_fit(raw_output)
+                    raw_output = drop_repeated_sentences(raw_output)
                     raw_output = remove_extra_label(strip_first_category_name(raw_output))
                     raw_output = drop_unfit_support(raw_output)
                     raw_output = drop_weather_headline(raw_output)
