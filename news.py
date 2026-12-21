@@ -2404,13 +2404,25 @@ def tzintuk_judge(g, now_il, raw_items):
     prev = state.get("topic", "")
     prompt = TZINTUK_PROMPT + (f"\nהאירוע האחרון שכבר צונתק עליו: {prev}. אל תחזיר true על אותו אירוע." if prev else "")
     try:
-        client = g["genai"].Client(api_key=api_key)
-        resp = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            config=g["types"].GenerateContentConfig(
-                system_instruction=prompt, temperature=0.0, response_mime_type="application/json"),
-            contents=text)
-        data = json.loads(resp.text or "{}")
+        data = None
+        last_err = None
+        for wait in (0, 8, 20):
+            if wait:
+                time.sleep(wait)
+            try:
+                client = g["genai"].Client(api_key=api_key)
+                resp = client.models.generate_content(
+                    model="gemini-3.5-flash-lite",
+                    config=g["types"].GenerateContentConfig(
+                        system_instruction=prompt, temperature=0.0, response_mime_type="application/json"),
+                    contents=text)
+                data = json.loads(resp.text or "{}")
+                break
+            except Exception as e:
+                last_err = e
+                print(f"Tzintuk: judge attempt failed: {e}")
+        if data is None:
+            raise last_err
     except Exception as e:
         print(f"Tzintuk: judge failed: {e}")
         return None
@@ -2707,7 +2719,7 @@ def build_roster(token, raw_text):
             counts[name] = counts.get(name, 0) + 1
         if counts:
             best, c = max(counts.items(), key=lambda kv: kv[1])
-            if c >= 2:
+            if c >= 2 or (c >= 1 and title not in stored):
                 found[title] = best
     roster = dict(stored)
     roster.update(found)
@@ -2810,7 +2822,7 @@ def load_prev_editions(token, now_il):
     except Exception:
         return ""
     out = []
-    for it in items[-3:]:
+    for it in items[-4:]:
         try:
             ts = datetime.fromisoformat(it["ts"])
             if (now_il - ts).total_seconds() > 8 * 3600:
@@ -2819,6 +2831,38 @@ def load_prev_editions(token, now_il):
         except Exception:
             continue
     return "\n\n".join(out)
+
+
+def _norm_words(s):
+    out = set()
+    for w in re.findall(r'[\u05d0-\u05ea0-9]{3,}', s):
+        if len(w) > 4 and w[0] in "הובלמכש":
+            w = w[1:]
+        if len(w) >= 4 or w.isdigit():
+            out.add(w)
+    return out
+
+
+def tag_repeated(raw_text, prev_ctx):
+    """מסמן ידיעות שרוב המילים המייחדות שלהן כבר נאמרו במהדורות הקודמות. לא מוחק: העורך יכלול אותן רק אם יש בהן עובדה חדשה."""
+    if not prev_ctx:
+        return raw_text
+    prev = _norm_words(prev_ctx)
+    chunks = raw_text.split("\n---\n")
+    tagged = 0
+    for i, c in enumerate(chunks):
+        if "תחזית מזג אוויר מנתוני מודל" in c:
+            continue
+        body = re.sub(r"^\s*\[[^\]]*\]\s*", "", c)
+        w = _norm_words(body)
+        if len(w) >= 8 and len(w & prev) / len(w) >= 0.55:
+            m = re.match(r"^(\s*\[[^\]]*\]\s*)", c)
+            tag = "(כבר דווח במהדורה קודמת; כלול רק אם יש בו עובדה חדשה) "
+            chunks[i] = (m.group(1) + tag + c[m.end():]) if m else tag + c
+            tagged += 1
+    if tagged:
+        print(f"Tagged {tagged} item(s) as already reported in previous editions.")
+    return "\n---\n".join(chunks)
 
 
 def save_prev_edition(token, now_il, edition):
@@ -2831,9 +2875,9 @@ def save_prev_edition(token, now_il, edition):
             items = json.loads(txt)
         except Exception:
             items = []
-    body = re.sub(r"\s+", " ", edition).strip()[:1800]
+    body = re.sub(r"\s+", " ", edition).strip()[:4500]
     items.append({"ts": now_il.isoformat(), "text": body})
-    items = items[-4:]
+    items = items[-5:]
     yemot_upload_bytes(token, PREV_EDITIONS_PATH, "prev_editions.txt",
                        json.dumps(items, ensure_ascii=False).encode("utf-8"))
 
@@ -2848,7 +2892,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 42")
+    print("news.py version: 44")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
@@ -3057,6 +3101,8 @@ def upgraded_main(g):
             try:
                 prev_ctx = load_prev_editions(os.environ.get("YEMOT_TOKEN", ""), now_il)
                 print(f"Previous editions context: {len(prev_ctx)} chars")
+                if not (now_il.hour in extended or first_after_shabbat):
+                    raw_text = tag_repeated(raw_text, prev_ctx)
             except Exception as e:
                 print(f"Previous editions load failed: {e}")
         try:
