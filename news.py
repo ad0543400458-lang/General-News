@@ -1953,7 +1953,7 @@ INSIGHT_PROMPT = """
 - הקו מותאם להשקפת הציבור החרדי ומכבד את דעת הרבנים וגדולי ישראל. אל תכתוב משפט שמזלזל או מבקר החלטה של מפלגות חרדיות
   שנעשתה לפי הוראת הרבנים (למשל הקמת ממשלה או הצטרפות לקואליציה, גם עם גורמים שמאליים), ואל תטיל ספק בדעת תורה.
   זה דוגמה בלבד, והכלל נכון לכל נושא. התובנה כתובה מנקודת מבטו של המאזין החרדי ומשרתת אותו.
-- שפה נקייה ומכובדת.
+- שפה נקייה ומכובדת, ברורה ופשוטה להקראה: כל משפט חייב להיות מובן לבדו. אל תשתמש בצירוף, בפתגם או במטבע לשון שאינך בטוח במשמעותו המדויקת, ואל תסיים בסיסמה כללית. סיים במשפט ברור שמסכם את התובנה.
 - אורך: 90 עד 170 מילים.
 - דרך החשיפה. בחר את הדרך החזקה ביותר מבין אלה, או שלב שתיים מהן:
   א. הסבר מנקודת מבט שהציבור הרחב לא מכיר: האמונה או ההיגיון שעומדים מאחורי עמדה או החלטה שרבים מבקרים,
@@ -2558,48 +2558,105 @@ def _weather_desc(code):
     return ""
 
 
+_WX_MODELS = ["ecmwf_ifs025", "icon_seamless", "gfs_seamless"]
+_WX_VARS = ["temperature_2m_max", "temperature_2m_min", "precipitation_sum", "precipitation_probability_max",
+            "wind_speed_10m_max", "weather_code"]
+
+
+def _open_meteo(params):
+    for attempt in range(3):
+        try:
+            resp = requests.get("https://api.open-meteo.com/v1/forecast", params=params, timeout=25)
+            if resp.status_code == 200:
+                return resp.json()
+            print(f"Weather API status {resp.status_code}")
+        except Exception as e:
+            print(f"Weather API error: {e}")
+        time.sleep(3)
+    return None
+
+
+def _merge_models(loc):
+    """ממוצע בין כמה מודלי תחזית (או מודל יחיד אם זה מה שחזר). מחזיר מילון של רשימות לפי יום."""
+    d = loc.get("daily") or {}
+    dates = d.get("time") or []
+    out = {"time": dates}
+    for v in _WX_VARS:
+        series = [d[k] for k in [v + "_" + m for m in _WX_MODELS] + [v] if d.get(k)]
+        merged = []
+        for i in range(len(dates)):
+            vals = [s[i] for s in series if i < len(s) and s[i] is not None]
+            if not vals:
+                merged.append(None)
+            elif v == "weather_code":
+                merged.append(max(vals))
+            else:
+                merged.append(sum(vals) / len(vals))
+        out[v] = merged
+    return out
+
+
 def weather_item(now_il):
-    """פריט ידיעה עם תחזית אמיתית לארבעה ימים בכמה ערים, מנתוני מודל. מחזיר None אם המקור לא זמין."""
+    """פריט ידיעה עם תחזית אמיתית לארבעה ימים בכמה ערים: ממוצע של כמה מודלים, עם בדיקות היגיון. מחזיר None אם המקור לא זמין."""
     try:
-        params = {
+        base = {
             "latitude": ",".join(str(c[1]) for c in WEATHER_CITIES),
             "longitude": ",".join(str(c[2]) for c in WEATHER_CITIES),
-            "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,"
-                     "wind_speed_10m_max,weather_code",
+            "daily": ",".join(_WX_VARS),
             "timezone": "Asia/Jerusalem", "forecast_days": 4,
         }
-        data = None
-        for attempt in range(3):
+        data = _open_meteo(dict(base, models=",".join(_WX_MODELS)))
+        merged = None
+        if data is not None:
+            if isinstance(data, dict):
+                data = [data]
             try:
-                resp = requests.get("https://api.open-meteo.com/v1/forecast", params=params, timeout=25)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    break
-                print(f"Weather API status {resp.status_code}")
+                merged = [_merge_models(loc) for loc in data]
+                if not all(m["time"] and any(x is not None for x in m["temperature_2m_max"]) for m in merged):
+                    merged = None
             except Exception as e:
-                print(f"Weather API error: {e}")
-            time.sleep(3)
-        if data is None:
-            return None
-        if isinstance(data, dict):
-            data = [data]
+                print(f"Weather merge failed: {e}")
+                merged = None
+        if merged is None:
+            print("Weather: multi-model request unusable, falling back to the default model.")
+            data = _open_meteo(base)
+            if data is None:
+                return None
+            if isinstance(data, dict):
+                data = [data]
+            merged = [_merge_models(loc) for loc in data]
+        # ימים: [עיר][יום] -> מילון
+        days = []
+        for loc in merged:
+            row = []
+            for i, ds in enumerate(loc["time"][:4]):
+                row.append({k: loc[k][i] for k in _WX_VARS} | {"date": ds, "i": i})
+            days.append(row)
+        # בדיקת היגיון: מינימום של אזור החוף או הצפון לא יהיה נמוך ממינימום ירושלים, ומקסימום לא נמוך ממינימום
+        for ci, (name, _, _) in enumerate(WEATHER_CITIES):
+            for di, day in enumerate(days[ci]):
+                if day["temperature_2m_max"] is not None and day["temperature_2m_min"] is not None \
+                        and day["temperature_2m_max"] < day["temperature_2m_min"]:
+                    day["temperature_2m_max"] = day["temperature_2m_min"] = None
+                if ci in (1, 2) and day["temperature_2m_min"] is not None:
+                    jer = days[0][di]["temperature_2m_min"] if di < len(days[0]) else None
+                    if jer is not None and day["temperature_2m_min"] < jer:
+                        print(f"Weather sanity: {name} min {day['temperature_2m_min']:.1f} is below Jerusalem {jer:.1f}; dropping the minimum.")
+                        day["temperature_2m_min"] = None
         lines = []
-        for (name, _, _), loc in zip(WEATHER_CITIES, data):
-            d = loc.get("daily") or {}
-            dates = d.get("time") or []
+        for (name, _, _), row in zip(WEATHER_CITIES, days):
             parts = []
-            for i, ds in enumerate(dates[:4]):
-                day = datetime.strptime(ds, "%Y-%m-%d").date()
-                label = "היום" if i == 0 else ("מחר" if i == 1 else "יום " + _WEEKDAYS_HE[day.weekday()])
-                tmax = d["temperature_2m_max"][i]
-                tmin = d["temperature_2m_min"][i]
-                rain = d["precipitation_sum"][i]
-                prob = d["precipitation_probability_max"][i]
-                wind = d["wind_speed_10m_max"][i]
-                desc = _weather_desc(d["weather_code"][i])
-                if tmax is None or tmin is None:
+            for day in row:
+                d0 = datetime.strptime(day["date"], "%Y-%m-%d").date()
+                label = "היום" if day["i"] == 0 else ("מחר" if day["i"] == 1 else "יום " + _WEEKDAYS_HE[d0.weekday()])
+                tmax, tmin = day["temperature_2m_max"], day["temperature_2m_min"]
+                if tmax is None:
                     continue
-                s = f"{label}: {desc + ', ' if desc else ''}מקסימום {round(tmax)}, מינימום {round(tmin)}"
+                rain, prob, wind = day["precipitation_sum"], day["precipitation_probability_max"], day["wind_speed_10m_max"]
+                desc = _weather_desc(day["weather_code"]) if day["weather_code"] is not None else ""
+                s = f"{label}: {desc + ', ' if desc else ''}מקסימום {round(tmax)}"
+                if tmin is not None:
+                    s += f", מינימום {round(tmin)}"
                 if rain is not None and rain >= 0.5:
                     s += f", גשם {rain:.0f} מ\"מ" if rain >= 1 else ", גשם קל"
                     if prob is not None:
@@ -2613,13 +2670,80 @@ def weather_item(now_il):
                 lines.append(f"{name} - " + "; ".join(parts))
         if not lines:
             return None
-        text = (f"[{now_il:%d.%m %H:%M}] תחזית מזג אוויר מנתוני מודל תחזית אוטומטי "
-                f"(לא פרסום של השירות המטאורולוגי), טמפרטורות במעלות צלזיוס:\n" + "\n".join(lines))
+        text = (f"[{now_il:%d.%m %H:%M}] תחזית מזג אוויר מנתוני מודל תחזית אוטומטי (ממוצע של כמה מודלים, "
+                f"לא פרסום של השירות המטאורולוגי), טמפרטורות במעלות צלזיוס. אם חסר מינימום לעיר, אמור רק מקסימום:\n" + "\n".join(lines))
         return {"time_obj": now_il, "news_content": text}
     except Exception as e:
         print(f"Weather item failed: {e}")
         return None
 
+
+# ---------- לוח תפקידים (נגזר מהידיעות), תאריך עברי ----------
+ROSTER_PATH = "ivr2:/1/roster.json"
+ROSTER_TITLES_NEWS = ["ראש הממשלה", "שר הביטחון", "שר החוץ", "שר האוצר", "ראש האופוזיציה", "הרמטכ\"ל", "נשיא המדינה",
+                      "שר הפנים", "השר לביטחון לאומי", "השר לביטחון פנים", "יושב ראש הכנסת", "שרת התחבורה", "שר התחבורה"]
+_ROSTER_STOP = set("""אמר אמרה מסר מסרה הודיע הודיעה ציין ציינה הגיב הגיבה הורה הורתה פנה פנתה נפגש נפגשה קבע קבעה אישר אישרה החליט החליטה
+הבהיר הבהירה טען טענה תקף תקפה הדגיש הדגישה בירך בירכה יוביל יוביל יעביר הוסיף הוסיפה כתב כתבה ביקש ביקשה שוחח שוחחה לשעבר היוצא היוצאת
+הנכנס הנכנסת הצהיר הצהירה הזהיר הזהירה דרש דרשה קרא קראה יגיע יגיעו צפוי צפויה עם על את של כי אם גם אך לא""".split())
+
+
+def build_roster(token, raw_text):
+    """מחלץ מהידיעות מי מחזיק בתפקידים מרכזיים (השם הנפוץ ביותר אחרי כל תפקיד), ממזג עם לוח שמור בימות. מחזיר מילון תפקיד->שם."""
+    stored = {}
+    if token:
+        try:
+            txt = yemot_download_text(token, ROSTER_PATH)
+            stored = json.loads(txt) if txt else {}
+        except Exception:
+            stored = {}
+    found = {}
+    for title in ROSTER_TITLES_NEWS:
+        counts = {}
+        for m in re.finditer(r'(?<![\u05d0-\u05ea])[\u05d5\u05dc\u05d1\u05de\u05db\u05e9]{0,2}' + re.escape(title).replace(r"\ ", " ") + r'[,\s]+([\u05d0-\u05ea\']{2,})\s+([\u05d0-\u05ea\']{2,})', raw_text):
+            w1, w2 = m.group(1), m.group(2)
+            if w1 in _ROSTER_STOP or w2 in _ROSTER_STOP:
+                continue
+            name = f"{w1} {w2}"
+            counts[name] = counts.get(name, 0) + 1
+        if counts:
+            best, c = max(counts.items(), key=lambda kv: kv[1])
+            if c >= 2:
+                found[title] = best
+    roster = dict(stored)
+    roster.update(found)
+    if token and roster != stored:
+        try:
+            yemot_upload_bytes(token, ROSTER_PATH, "roster.json", json.dumps(roster, ensure_ascii=False).encode("utf-8"))
+        except Exception as e:
+            print(f"Roster save failed: {e}")
+    print(f"Roster: {roster}")
+    return roster
+
+
+_HEB_MONTHS = {1: "ניסן", 2: "אייר", 3: "סיוון", 4: "תמוז", 5: "אב", 6: "אלול", 7: "תשרי", 8: "חשוון", 9: "כסלו",
+               10: "טבת", 11: "שבט", 12: "אדר", 13: "אדר שני"}
+_HEB_DAYS = {1: "אחד", 2: "שניים", 3: "שלושה", 4: "ארבעה", 5: "חמישה", 6: "שישה", 7: "שבעה", 8: "שמונה", 9: "תשעה",
+             10: "עשרה", 11: "אחד עשר", 12: "שנים עשר", 13: "שלושה עשר", 14: "ארבעה עשר", 15: "חמישה עשר",
+             16: "שישה עשר", 17: "שבעה עשר", 18: "שמונה עשר", 19: "תשעה עשר", 20: "עשרים", 30: "שלושים"}
+
+
+def hebrew_date_str(now_il):
+    """"יום שני, עשרים ואחד בכסלו" לפתיח של עדכוני בוקר."""
+    try:
+        jc = _jcal(now_il.date())
+        m, d = jc.jewish_month, jc.jewish_day
+        if m == 12 and jc.is_jewish_leap_year():
+            name = "אדר ראשון"
+        else:
+            name = _HEB_MONTHS[m]
+        if d in _HEB_DAYS:
+            day_words = _HEB_DAYS[d]
+        else:
+            day_words = f"{_HEB_DAYS[(d // 10) * 10]} ו{_HEB_DAYS[d % 10]}"
+        return f"יום {_WEEKDAYS_HE[now_il.weekday()]}, {day_words} ב{name}"
+    except Exception as e:
+        print(f"Hebrew date failed: {e}")
+        return ""
 
 
 FLASH_PROMPT = """
@@ -2724,14 +2848,14 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 39")
+    print("news.py version: 40")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
 
     scheduled_hours = {"1": None, "5": [0, 7, 14, 19], "6": [0, 7, 14, 19],
                        "7": [0, 7, 14, 19], "8": [0, 7, 14, 19]}
-    extended = {7: 7 * 3600, 14: 7 * 3600, 19: 5 * 3600, 0: 17 * 3600}
+    extended = {7: 7 * 3600, 14: 7 * 3600, 19: 5 * 3600, 0: 24 * 3600}
 
     state = g["load_state"]()
 
@@ -2924,7 +3048,12 @@ def upgraded_main(g):
                         + "\n---\n".join(_plain(i) for i in raw_items))
 
         prev_ctx = ""
+        roster_now = {}
         if str(folder) == "1":
+            try:
+                roster_now = build_roster(os.environ.get("YEMOT_TOKEN", ""), raw_text)
+            except Exception as e:
+                print(f"Roster failed: {e}")
             try:
                 prev_ctx = load_prev_editions(os.environ.get("YEMOT_TOKEN", ""), now_il)
                 print(f"Previous editions context: {len(prev_ctx)} chars")
@@ -2943,7 +3072,9 @@ def upgraded_main(g):
                     holiday=(g["holiday_info"](now_il) if str(folder) == "1" else None),
                     lead_hint=((tz_alert or {}).get("topic", "") + " - " + (tz_alert or {}).get("reason", "")
                                if (str(folder) == "1" and tz_alert) else ""),
-                    previous_editions=prev_ctx)
+                    previous_editions=prev_ctx,
+                    roster=(roster_now if str(folder) == "1" else None),
+                    hebrew_date=(hebrew_date_str(now_il) if str(folder) in ("5", "6") and 6 <= now_il.hour <= 9 else ""))
         except Exception as e:
             print(f"AI editing failed for folder {folder}: {e}")
             continue
