@@ -110,6 +110,8 @@ def extra_rules(folder):
    הציבורית שעוברת דרכה או משרתת אותה, פרויקט או תוכנית בנייה בשכונה או סמוך אליה, שירות עירוני או מוסד בשכונה, הודעה
    של העירייה שנוגעת לשכונה. לא: חדשות כלליות על ירושלים, על חרדים בכלל, על ביטחון או מדיניות, וידיעה שרמת שלמה
    מוזכרת בה רק בדרך אגב. בספק, השמט. ידיעה שיש בה רק שם של מוסד או מקום בלי לומר מה קרה, מה ישתנה או מתי, אינה ידיעה: השמט אותה.
+   הידיעה חייבת להזכיר במפורש את רמת שלמה, או מקום סמוך מאוד: שמואל הנביא, סנהדריה המורחבת, רמת אשכול, הגבעה הצרפתית, כביש בגין או גולדה מאיר ליד השכונה.
+   רחוב או מוסד אחר בירושלים (כמו רחוב ירמיהו או מאה שערים) אינו רמת שלמה: השמט.
 """
     if str(folder).strip() == "6":
         rules += """ב3. שלוחה 6 היא עדכוני תנועה בלבד: תאונות, חסימות, עומסים, תחבורה ציבורית ורכבות. אל תכתוב הערכות
@@ -195,10 +197,20 @@ def extra_rules(folder):
    חדשות חוץ: אל תשמיט אותן. הצג אותן כידיעות קצרות, משפט או שניים לכל ידיעה, אחרי החדשות מהארץ.
    רק אם יש דרמה גדולה בעולם, או אירוע שמשפיע ישירות על ישראל או על יהודים, הרחב בה.
 """
+    if str(folder).strip() == "1":
+        rules += """כב. קטגוריות נוספות: הרבה ידיעות שייכות לקטגוריה משלהן ולא לחדשות כלליות. כשיש ידיעה אחת לפחות מהסוג הבא, פתח לה קטגוריה
+   ושים אותה אחרי חדשות כלליות: "במשפט" (בית משפט, כתב אישום, חקירות ופרשיות משפטיות, פרקליטות), "בבריאות" (קופות חולים, בתי חולים,
+   תרופות וסל התרופות), "בחינוך" (בתי ספר, גנים, מורים), "בטכנולוגיה", "בחברה" (רווחה, עוני, משפחות, ותיקים). "בקהילה" רק לציבור החרדי.
+   תאונות, שריפות ופשיעה רגילה נשארות בחדשות כלליות. אל תפתח קטגוריה בלי ידיעה שבאמת שלה. בכותרות: כשמזכירים תפקיד (למשל "שר הביטחון"),
+   אמור גם את השם, כדי שהכותרת תהיה מובנת בפני עצמה. אל תכתוב בכותרת ציטוט מלהיב של עימות אלא מה נעשה או נאמר.
+"""
     if str(folder).strip() == "7":
         rules += """יא. בשלוחה 7 מותר להכניס גם פרויקט חדש, שכונה חדשה, אישורי בנייה, תוכניות בנייה, היתרים, מכרזי קרקעות,
    התחדשות עירונית וכל מהלך דומה שמגדיל את היצע הדירות בארץ. הבא כל ידיעה עם פרטיה ותו לא.
    אל תוסיף אחרי ידיעה משפט הסבר כמו "הגדלת היצע הדירות מסייעת לירידת מחירי הדירות", ואל תחזור על רעיון כזה בין ידיעות.
+   שלוחה זו עוסקת רק בדיור למגורים: מחירי דירות ושינויים בהם, היצע (תוכניות, פרויקטים, שכונות, התחדשות עירונית), ומצב שוק הדיור והמכירות. לא: עסקאות
+   ונכסים מסחריים, מצב נזילות של חברות או אג"ח, הון אישי של יזמים או משקיעים, מינויים, ונפטרים. לכל היותר שמונה ידיעות, הכי חשובות קודם. בלי פנייה
+   למאזינים ("חברים"), בלי סלנג ובלי משפט כפול. ידיעה שלא ברור ממנה מה קרה, השמט.
    כיוון ירידת המחירים כבר מובן מהפתיח ומבחירת הידיעות. מותר לכל היותר משפט קושר אחד בכל המהדורה, בסופה, רק אם הוא טבעי,
    בניסוח חדש בכל פעם, ורק על סמך מה שכתוב בידיעות (למשל הערכת כלכלן או נתון על ההיצע). אל תמציא פרטים, מספרים או שמות.
    ידיעה שהמסגור שלה מדיני או מפלגתי (למשל אישור יחידות דיור בהתנחלויות כהחלטה של הממשלה) אינה מתאימה לשלוחה זו ומושמטת. תאר רק את
@@ -446,6 +458,9 @@ def apply_pronunciation(text):
                   lambda m: m.group(1) + "\u05de\u05b4\u05de\u05b0\u05d8\u05b8\u05e8\u05b4\u05d9\u05dd", text)
     text = re.sub(r'(?<![\u05d0-\u05ea])((?:[הובלמכש]){0,2})\u05de\u05de\u05d8\u05e8\u05d9(?![\u05d0-\u05ea])',
                   lambda m: m.group(1) + "\u05de\u05b4\u05de\u05b0\u05d8\u05b0\u05e8\u05b5\u05d9", text)
+    # תודה שהאזנתם: שֶׁהֶאֱזַנְתֶּם
+    text = re.sub(r'(?<![\u05d0-\u05ea])\u05e9\u05d4\u05d0\u05d6\u05e0\u05ea\u05dd(?![\u05d0-\u05ea])',
+                  "\u05e9\u05b6\u05c1\u05d4\u05b6\u05d0\u05b1\u05d6\u05b7\u05e0\u05b0\u05ea\u05b6\u05bc\u05dd", text)
     # עשרה בשעות ובמספרים (אחת עשרה, שתים עשרה...): עֶשְׂרֵה ולא עֲשָׂרָה
     text = re.sub(r'(?<![\u05d0-\u05ea])(אחת|שתים|שתי|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע) \u05e2\u05e9\u05e8\u05d4(?![\u05d0-\u05ea])',
                   lambda m: m.group(1) + " \u05e2\u05b6\u05e9\u05c2\u05b0\u05e8\u05b5\u05d4", text)
@@ -498,7 +513,7 @@ def prepare_text_for_tts(text):
 
 
 _CAT_NAMES = (r'בפוליטיקה|פוליטיקה|בביטחון|בבטחון|ביטחון|בטחון|חדשות החוץ|בחדשות החוץ|חדשות כלליות|בחדשות כלליות|'
-              r'כלכלה ונדל"ן|כלכלה ונדלן|בכלכלה|בתחבורה|תחבורה|בעולם התורה והחרדים|בעולם התורה|במשפט|בבריאות|בחינוך|בטכנולוגיה|בקהילה')
+              r'כלכלה ונדל"ן|כלכלה ונדלן|בכלכלה|בתחבורה|תחבורה|בעולם התורה והחרדים|בעולם התורה|במשפט|בבריאות|בחינוך|בטכנולוגיה|בקהילה|בחברה')
 
 def _strip_cat_from(rest):
     """מסיר שם קטגוריה בתחילת rest: כשורה לבדה (גם בלי פיסוק או עם עיצוב), או כפתיח שאחריו נקודה, נקודתיים, פסיק או מקף."""
@@ -556,7 +571,7 @@ def drop_weather_headline(text):
         return text
     head, tail = text[:m.start()], text[m.start():]
     parts = re.split(r'(?<=[.!?])\s+', head)
-    kept = [p for p in parts if not re.search(r'תחזית|מזג האוויר|מזג אוויר', p)]
+    kept = [p for p in parts if not (re.search(r'תחזית|מזג האוויר|מזג אוויר|התחממות|התקררות|טמפרטורות', p) or (re.search(r'גשם|גשמים|סופות|שיטפונות|שלג|מעונן|רוחות|ערפל', p) and re.search(r'צפוי|צפויה|צפויים|צפויות|תחול|יחול|תימשך|ימשיך|ירדו|תרד|יורדים', p)))]
     if len(kept) == len(parts):
         return text
     print(f"Removed {len(parts) - len(kept)} weather headline(s).")
@@ -565,7 +580,8 @@ def drop_weather_headline(text):
 
 _FIT = {
     "torah": re.compile(r'תורה|ישיבות|ישיבה|ישיבת (?!סיעה|ממשלה|הממשלה|הכנסת|ועדה|מליאה|עשייה|הקואליציה)|הרב|רבי|רבנ|אדמו|חסיד|כולל|לומדי|גמרא|דף היומי|סיום|בית מדרש|גדולי|בחורי'),
-    "community": re.compile(r'חרד|דגל התורה|ש"ס|אגודת|יהדות התורה|גיוס|חינוך|בני ברק|ביתר|מאה שערים|העדה|קהילה|רבנות|ישיבות|ישיבה|כולל|מוסדות'),
+    "community": re.compile(r'חרד|דגל התורה|ש"ס|אגודת ישראל|יהדות התורה|בני ברק|ביתר|מאה שערים|העדה החרדית|מודיעין עילית|בית שמש|רבנות|ישיבות|ישיבה|כולל|אדמו|חסיד|גדולי|חינוך עצמאי|לומדי תורה|חוק הגיוס|פטור מגיוס|עולם התורה|בית המדרש|סמינר'),
+    "society": re.compile(r'.'),
     "traffic": re.compile(r'כביש|תנוע|תחבור|רכבת|אוטובוס|נתיב|צומת|גשר|חסימ|פקק|תאונ|מחלף|טיסה|טיסות|תעופה|נתב"ג|מסוף|נהג|נסיעה|חניה|מנהרה|אגד|רכבל|קו '),
     "economy": re.compile(r'כלכל|שקל|מיליון|מיליארד|מחיר|בורסה|ריבית|בנק|דולר|יורו|אג"ח|דיור|דירות|נדל|מניה|מניות|הכנסות|עסק|יצוא|ייצוא|מס |מסים|תקציב|אינפלציה|משק|שכר|רווח|הפסד|אוצר|רכש|השקעה|חברת'),
 }
@@ -627,6 +643,14 @@ def drop_repeated_sentences(text):
             if s.strip():
                 flat.append([pi, s])
     drop = set()
+    seen_exact = {}
+    for k, (_, s) in enumerate(flat):
+        norm = re.sub(r'[^\u05d0-\u05ea0-9 ]', '', s).strip()
+        if len(norm.split()) >= 2:
+            if norm in seen_exact:
+                drop.add(k)
+            else:
+                seen_exact[norm] = k
     for i in range(len(flat)):
         if i in drop:
             continue
@@ -666,10 +690,63 @@ def strip_first_category_name(text):
     return _strip_cat_from(text)
 
 
+_DAYS_HE = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]
+
+
+def date_context(now_dt):
+    return (f"\n\nהתאריך עכשיו: יום {_DAYS_HE[now_dt.weekday()]}, {now_dt:%d.%m.%Y}. מילים יחסיות (היום, מחר, אתמול, \"ביום שלישי\") "
+            "חייבות להיות נכונות ביחס ליום הזה. ידיעה שפורסמה בתאריך מוקדם יותר ואומרת \"מחר\" או \"היום\" מתורגמת ליום הנכון לפי "
+            "תאריך פרסומה (למשל, ידיעה מאתמול שאומרת \"מחר\" היא על היום). אם יש ספק, ציין את שם היום.\n")
+
+
+def roster_rule(roster):
+    if not roster:
+        return ""
+    lines = "\n".join(f"- {t}: {n}" for t, n in roster.items())
+    return ("\n\nלוח תפקידים עדכני (חולץ אוטומטית מהידיעות של עכשיו, והוא גובר על כל ידע פנימי שלך, שעלול להיות ישן):\n" + lines +
+            "\nמי שמופיע בלוח כמחזיק בתפקיד נקרא בתפקיד הזה ובשום תפקיד אחר: לעולם אל תכתוב עליו \"ראש מפלגה\" או תפקיד קודם. "
+            "אל תכתוב תפקיד שלא מופיע בידיעות או בלוח.\n")
+
+
+ROSTER_TITLES = ("ראש הממשלה", "שר הביטחון", "שר החוץ", "שר האוצר", "ראש האופוזיציה")
+
+
+def fix_roster_titles(text, roster):
+    """אם הטקסט קורא למחזיק תפקיד מהלוח "ראש מפלגה", מחליף בתפקיד הנכון. פותר את שורש הבעיה: הלוח נגזר מהידיעות עצמן."""
+    if not roster:
+        return text
+    count = 0
+    for title, name in roster.items():
+        if title not in ROSTER_TITLES or not name:
+            continue
+        words = name.split()
+        if len(words) < 2:
+            continue
+        def fuzzy(w):
+            return "".join("\u05d9?" if ch == "\u05d9" else re.escape(ch) for ch in w)
+        pat = (r'(?:יושב ראש |ראש |יו"ר |מנהיג |מנהיגת )(?:מפלגת|סיעת|המפלגה) (?:[\u05d0-\u05ea"\']+ ){0,3}?('
+               + fuzzy(words[0]) + r' ' + fuzzy(words[-1]) + r')')
+        text, n = re.subn(pat, lambda m: f"{title} {m.group(1)}", text)
+        count += n
+    if count:
+        print(f"Fixed {count} wrong title(s) from the office-holder roster.")
+    return text
+
+
+def strip_all_category_headers(text):
+    """בעדכון קצר (עד שלוש ידיעות) אין שמות קטגוריות: מסיר שורות שהן שם קטגוריה בלבד."""
+    pat = re.compile(r'(?m)^\s*[*#>\-\s]*(?:' + _CAT_NAMES + r')\s*[.:,]?\s*$\n?')
+    new = pat.sub("", text)
+    if new != text:
+        print("Removed category headers from a short update.")
+    return new
+
+
 def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
-                      holiday=None, lead_hint="", previous_editions=""):
-    print("ai_editor.py version: 39")
+                      holiday=None, lead_hint="", previous_editions="",
+                      roster=None, hebrew_date=""):
+    print("ai_editor.py version: 40")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -696,9 +773,9 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
         def folder1_texts(count):
             if count <= 3:
                 intro_text = f"השעה {clean_time_str} אתם מאזינים לעדכון קצר."
-                outro_text = "עד כאן."
+                outro_text = "עד כאן. תודה שהאזנתם."
             else:
-                outro_text = "עד כאן המהדורה. תודה ולהתראות במהדורה הבאה."
+                outro_text = "עד כאן המהדורה. תודה שהאזנתם ולהתראות במהדורה הבאה."
 
                 if current_hour == 0:
                     intro_text = (
@@ -758,20 +835,20 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
         if folder_num == "1":
             intro_text, outro_text = folder1_texts(items_count)
         elif folder_num == "5":
-            intro_text = f"עדכון תחזית, השעה {clean_time_str}."
-            outro_text = "עד כאן עדכון התחזית."
+            intro_text = f"עדכון תחזית, השעה {clean_time_str}." + (f" {hebrew_date}." if hebrew_date else "")
+            outro_text = "עד כאן עדכון התחזית. תודה שהאזנתם."
         elif folder_num == "6":
-            intro_text = f"עדכוני התנועה, השעה {clean_time_str}."
-            outro_text = "עד כאן עדכוני התנועה."
+            intro_text = f"עדכוני התנועה, השעה {clean_time_str}." + (f" {hebrew_date}." if hebrew_date else "")
+            outro_text = "עד כאן עדכוני התנועה. תודה שהאזנתם."
         elif folder_num == "7":
             intro_text = f"עדכון מחירי הדיור, השעה {clean_time_str}."
-            outro_text = "עד כאן עדכון מחירי הדיור."
+            outro_text = "עד כאן עדכון מחירי הדיור. תודה שהאזנתם."
         elif folder_num == "8":
             intro_text = f"עדכוני השכונה, השעה {clean_time_str}."
-            outro_text = "עד כאן עדכוני השכונה."
+            outro_text = "עד כאן עדכוני השכונה. תודה שהאזנתם."
         else:
             intro_text = "אתם מאזינים למהדורת החדשות בחדשות המידע."
-            outro_text = "עד כאן המהדורה. תודה ולהתראות במהדורה הבאה."
+            outro_text = "עד כאן המהדורה. תודה שהאזנתם ולהתראות במהדורה הבאה."
 
         system_prompt = f"""
 אתה עורך החדשות הראשי של תחנת רדיו.
@@ -997,6 +1074,9 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                                  + "10. סגנון הקו: בשלוחה זו אל תוסיף משפטי תמיכה, הערות או עמדות בנושא עולם התורה, בחורי הישיבות והציבור החרדי. "
                                    "דווח עובדתית בלבד.\n\n" + system_prompt[_e:])
         system_prompt += extra_rules(folder)
+        system_prompt += date_context(now_dt)
+        if folder_num == "1":
+            system_prompt += roster_rule(roster)
         if folder_num == "1" and not (current_hour in (0, 7, 14, 19) or first_after_shabbat):
             system_prompt += ("\n\nבמהדורה רגילה זו בשלוחה 1 אל תכלול תחזית מזג אוויר ואל תכלול קטגוריית תחזית כלל, גם אם יש בידיעות "
                               "נתוני תחזית. הוראה זו גוברת על כל הוראה אחרת בנושא התחזית.\n")
@@ -1017,7 +1097,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                 "\n\nכללי המשך (חשובים): (1) כשידיעה היא התחדשות באירוע שכבר דווח במהדורות האלה, אמור זאת בקצרה ובנוסח משתנה, "
                 "למשל: \"בהמשך לדיווח קודם על ...\", \"האירוע שדווח קודם ...\", \"עדכון נוסף בפרשה ...\". פתח במה שהיה, במשפט קצר, "
                 "ואז במה שחדש, כך שהמאזין שלא שמע את המהדורה הקודמת יבין את כל הסיפור, ומי ששמע יבין שזו התפתחות. "
-                "(2) ידיעה שלא השתנה בה דבר מאז המהדורות הקודמות לא תחזור במהדורה רגילה. במהדורה מורחבת (סיכום) מותר לכלול אותה. "
+                "(2) כלל חד: לפני שאתה כותב כל ידיעה, בדוק אותה מול המהדורות הקודמות. ידיעה על אירוע שכבר דווח, שאין בה עובדה חדשה (נתון, אדם, החלטה, תגובה, תוצאה), נמחקת לגמרי ולא תחזור במהדורה רגילה, גם אם ניסוחה שונה וגם אם היא ממקור אחר ובאה בכותרת אחרת. מותר רק לחדש. מהדורה מורחבת (סיכום) רשאית לכלול גם אירועים שדווחו קודם, בקצרה ובלי לחזור על כל הפרטים. "
                 "(3) אל תיצור התחדשות שאינה בידיעות החדשות, ואל תוסיף פרטים מהמהדורות הקודמות שאינם בידיעות החדשות.\n"
             )
         prompt_without_freshness = system_prompt
@@ -1116,11 +1196,16 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     return ""
 
                 if folder_num == "1":
+                    if actual_count <= 3:
+                        raw_output = strip_all_category_headers(raw_output)
                     raw_output = fix_category_fit(raw_output)
                     raw_output = drop_repeated_sentences(raw_output)
                     raw_output = remove_extra_label(strip_first_category_name(raw_output))
                     raw_output = drop_unfit_support(raw_output)
                     raw_output = drop_weather_headline(raw_output)
+                    raw_output = fix_roster_titles(raw_output, roster)
+                else:
+                    raw_output = drop_repeated_sentences(raw_output)
                 body = prepare_text_for_tts(raw_output)
 
                 if len(body) < 40:
