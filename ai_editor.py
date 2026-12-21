@@ -733,6 +733,37 @@ def fix_roster_titles(text, roster):
     return text
 
 
+def drop_stray_headline_markers(text):
+    """במהדורה בלי כותרות: מסיר "ועכשיו בהרחבה" ו"כותרות" שהמודל הוסיף בכל זאת."""
+    new = re.sub(r'ועכשיו בהרחבה\s*[.:,]?\s*', '', text)
+    new = re.sub(r'(?m)^\s*כותרות\s*[.:]?\s*$\n?', '', new)
+    if new != text:
+        print("Removed stray headline markers from an edition without headlines.")
+    return new
+
+
+def drop_empty_categories(text):
+    """מסיר שורות של שמות קטגוריות בלי ידיעה אחריהן, וגם שורה שכולה רשימת שמות קטגוריות."""
+    name_re = re.compile(r'(?:' + _CAT_NAMES + r')')
+    lines = text.split("\n")
+    out = []
+    removed = 0
+    for i, ln in enumerate(lines):
+        stripped = name_re.sub("", ln)
+        if ln.strip() and not re.sub(r'[\s.:,;\-\u2013\u2014*#>]+', '', stripped):
+            # שורה שכולה שמות קטגוריות. אם יש בה שם אחד והשורה הבאה היא ידיעה, זו כותרת תקינה
+            names = name_re.findall(ln)
+            nxt = next((x for x in lines[i + 1:] if x.strip()), "")
+            nxt_is_header = bool(nxt.strip()) and not re.sub(r'[\s.:,;\-\u2013\u2014*#>]+', '', name_re.sub("", nxt))
+            if len(names) > 1 or not nxt.strip() or nxt_is_header or "ועכשיו בהרחבה" in nxt:
+                removed += 1
+                continue
+        out.append(ln)
+    if removed:
+        print(f"Removed {removed} empty category header line(s).")
+    return "\n".join(out)
+
+
 def strip_all_category_headers(text):
     """בעדכון קצר (עד שלוש ידיעות) אין שמות קטגוריות: מסיר שורות שהן שם קטגוריה בלבד."""
     pat = re.compile(r'(?m)^\s*[*#>\-\s]*(?:' + _CAT_NAMES + r')\s*[.:,]?\s*$\n?')
@@ -746,7 +777,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
                       roster=None, hebrew_date=""):
-    print("ai_editor.py version: 40")
+    print("ai_editor.py version: 41")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -1196,6 +1227,9 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     return ""
 
                 if folder_num == "1":
+                    if not with_headlines:
+                        raw_output = drop_stray_headline_markers(raw_output)
+                    raw_output = drop_empty_categories(raw_output)
                     if actual_count <= 3:
                         raw_output = strip_all_category_headers(raw_output)
                     raw_output = fix_category_fit(raw_output)
