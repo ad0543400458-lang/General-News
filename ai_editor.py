@@ -872,7 +872,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
                       roster=None, hebrew_date="", prev_mode="regular"):
-    print("ai_editor.py version: 49")
+    print("ai_editor.py version: 50")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
