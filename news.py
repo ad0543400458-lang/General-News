@@ -2851,7 +2851,7 @@ def tag_repeated(raw_text, prev_ctx):
     for i, c in enumerate(chunks):
         if "תחזית מזג אוויר מנתוני מודל" in c:
             continue
-        body = re.sub(r"^\s*\[[^\]]*\]\s*", "", c)
+        body = re.sub(r"^\s*\[[^\]]*\]\s*", "", c).split(" פירוט: ")[0]
         w = _norm_words(body)
         if len(w) >= 8 and len(w & prev) / len(w) >= 0.55:
             m = re.match(r"^(\s*\[[^\]]*\]\s*)", c)
@@ -2880,6 +2880,169 @@ def save_prev_edition(token, now_il, edition):
                        json.dumps(items, ensure_ascii=False).encode("utf-8"))
 
 
+# ==================================================
+# קריאת גוף הכתבה (גרסה 48)
+# ==================================================
+# רוב המקורות הם חיפושי Google News, שמחזירים רק כותרת. כאן הקו פותח את הכתבה עצמה ומעביר לעורך את הפסקאות הראשונות.
+# בלי ספריות חדשות ובלי קריאות נוספות ל-Gemini. כל כשל בדרך משאיר את הידיעה עם הכותרת בלבד, כמו קודם.
+# כדי לכבות לגמרי: ENRICH_MAX_ITEMS = 0
+ENRICH_MAX_ITEMS = 30        # כמה ידיעות לכל היותר מועשרות בכל ריצה
+ENRICH_TIME_BUDGET = 45      # תקרת זמן כוללת בשניות. מעבר לכך ממשיכים עם מה שנאסף
+ENRICH_BODY_CHARS = 1300     # כמה תווים מהכתבה נשלחים לעורך
+ENRICH_FOLDERS = ("1", "7", "8")
+_ENRICH_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+_BOILER = re.compile(r'כל הזכויות|קראו עוד|קרא עוד|לכתבה המלאה|הירשמו|הרשמו|תגובות|שתפו|פרסומת|'
+                     r'cookie|עוגיות|הצטרפו|עקבו אחרינו|לחצו כאן|צפו גם|מומלץ|בקרוב')
+_gn_fail = {"n": 0, "ok": 0}
+
+
+def _gn_resolve(url):
+    """מפענח קישור של Google News לכתובת האתר האמיתי. מחזיר None אם לא הצליח."""
+    import base64
+    from urllib.parse import quote, urlparse as _up
+    path = _up(url).path
+    if "/articles/" not in path and "/read/" not in path:
+        return url
+    gid = path.rstrip("/").split("/")[-1]
+    # פורמט ישן: הכתובת מקודדת בתוך המזהה
+    try:
+        raw = base64.urlsafe_b64decode(gid + "=" * (-len(gid) % 4))
+        if raw.startswith(b"\x08\x13\x22"):
+            raw = raw[3:]
+        if raw.endswith(b"\xd2\x01\x00"):
+            raw = raw[:-3]
+        m = re.search(rb'https?://[\x21-\x7e]+', raw)
+        if m:
+            return m.group(0).decode()
+    except Exception:
+        pass
+    # פורמט חדש: בקשה ל-batchexecute
+    hdr = {"User-Agent": _ENRICH_UA, "Cookie": "CONSENT=YES+cb"}
+    r = requests.get(f"https://news.google.com/rss/articles/{gid}", headers=hdr, timeout=(5, 8))
+    sg = re.search(r'data-n-a-sg="([^"]+)"', r.text)
+    ts = re.search(r'data-n-a-ts="([^"]+)"', r.text)
+    if not (sg and ts):
+        return None
+    inner = ('["garturlreq",[["X","X",["X","X"],null,null,1,1,"US:en",null,1,null,null,null,null,null,0,1],'
+             '"X","X",1,[1,1,1],1,1,null,0,0,null,0],"%s",%s,"%s"]' % (gid, ts.group(1), sg.group(1)))
+    payload = json.dumps([[["Fbv4je", inner]]])
+    r2 = requests.post("https://news.google.com/_/DotsSplashUi/data/batchexecute",
+                       headers={**hdr, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"},
+                       data="f.req=" + quote(payload), timeout=(5, 8))
+    parts = r2.text.split("\n\n")
+    data = json.loads(parts[1])
+    return json.loads(data[0][2])[1]
+
+
+def _article_text(url, title):
+    """מחזיר פסקאות פתיחה של הכתבה, או מחרוזת ריקה."""
+    r = requests.get(url, headers={"User-Agent": _ENRICH_UA, "Accept-Language": "he-IL,he;q=0.9"},
+                     timeout=(5, 9), stream=True)
+    if r.status_code != 200 or "html" not in r.headers.get("content-type", "").lower():
+        return ""
+    buf = b""
+    for chunk in r.iter_content(65536):
+        buf += chunk
+        if len(buf) > 600000:
+            break
+    r.close()
+    page = buf.decode("utf-8", errors="replace")
+    text = ""
+    # 1. JSON-LD: articleBody
+    m = re.search(r'"articleBody"\s*:\s*"((?:[^"\\]|\\.)*)"', page)
+    if m:
+        try:
+            text = json.loads('"' + m.group(1) + '"')
+        except Exception:
+            text = ""
+    # 2. פסקאות
+    if len(text) < 200:
+        cleaned = re.sub(r'(?is)<(script|style|nav|header|footer|aside|form|noscript)\b.*?</\1>', ' ', page)
+        paras = []
+        for p in re.findall(r'(?is)<p\b[^>]*>(.*?)</p>', cleaned):
+            p = html.unescape(re.sub(r'(?s)<[^>]+>', ' ', p))
+            p = re.sub(r'\s+', ' ', p).strip()
+            if len(p) >= 45 and len(re.findall(r'[\u0590-\u05FF]+', p)) >= 6 and not _BOILER.search(p):
+                paras.append(p)
+        text = " ".join(paras)
+    # 3. תיאור מטא
+    if len(text) < 120:
+        md = (re.search(r'(?is)<meta[^>]+(?:property|name)=["\'](?:og:description|description)["\'][^>]+content=["\']([^"\']+)', page)
+              or re.search(r'(?is)<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:description|description)["\']', page))
+        if md:
+            text = html.unescape(md.group(1))
+    text = re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', text))).strip()
+    # הגנה מדף שגוי (הסכמת עוגיות, דף שגיאה): חייבות להיות מילים משותפות עם הכותרת
+    tw = {w for w in re.findall(r'[\u0590-\u05FF]{3,}', title)}
+    if len(tw & set(re.findall(r'[\u0590-\u05FF]{3,}', text[:2500]))) < 2:
+        return ""
+    if len(text) <= len(title) + 40:
+        return ""
+    return text[:ENRICH_BODY_CHARS].rsplit(" ", 1)[0]
+
+
+def _enrich_one(item):
+    link, title = item.get("link", ""), item.get("title", "")
+    if not link:
+        return ""
+    url = link
+    if "news.google.com" in link:
+        if _gn_fail["n"] >= 6 and _gn_fail["ok"] == 0:
+            return ""   # Google חוסם: מפסיקים לנסות
+        try:
+            url = _gn_resolve(link)
+        except Exception:
+            url = None
+        if not url or "google.com" in url:
+            _gn_fail["n"] += 1
+            return ""
+        _gn_fail["ok"] += 1
+    return _article_text(url, title)
+
+
+def enrich_items(raw_items, folder, deadline_s=None):
+    """מוסיף לכל ידיעה (עד התקרה) את הפירוט מהכתבה. מחזיר כמה הועשרו."""
+    if ENRICH_MAX_ITEMS <= 0 or str(folder) not in ENRICH_FOLDERS:
+        return 0
+    from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as _TO
+    _gn_fail["n"] = 0
+    _gn_fail["ok"] = 0
+    cands, seen_sets = [], []
+    for it in reversed(raw_items):                   # מהחדשה לישנה
+        if not it.get("link") or len(it["news_content"]) > 400 or " פירוט: " in it["news_content"]:
+            continue
+        ws = set(re.findall(r'[\u0590-\u05FF]{4,}', it.get("title", "")))
+        if len(ws) >= 3 and any(len(ws & s) / max(1, min(len(ws), len(s))) >= 0.6 for s in seen_sets):
+            continue                                  # אותו אירוע ממקור אחר: מעשירים רק אחד
+        seen_sets.append(ws)
+        cands.append(it)
+        if len(cands) >= ENRICH_MAX_ITEMS:
+            break
+    if not cands:
+        return 0
+    start = time.time()
+    budget = deadline_s or ENRICH_TIME_BUDGET
+    done = 0
+    ex = ThreadPoolExecutor(max_workers=8)
+    futs = {ex.submit(_enrich_one, it): it for it in cands}
+    try:
+        for f in as_completed(futs, timeout=budget):
+            it = futs[f]
+            try:
+                body = f.result()
+            except Exception:
+                body = ""
+            if body:
+                it["news_content"] = it["news_content"] + " פירוט: " + body.replace("---", " ")
+                done += 1
+    except _TO:
+        print("Enrichment: time budget reached, continuing with what was collected.")
+    ex.shutdown(wait=False, cancel_futures=True)
+    print(f"Enrichment: {done}/{len(cands)} items got article text in {time.time() - start:.0f}s")
+    return done
+
+
 def upgraded_main(g):
     """כמו main המקורי. ההבדלים: טקסט מלא לעורך, וסינון אתרים בשלוחות 5-8."""
     TIMEZONE = g["TIMEZONE"]
@@ -2890,7 +3053,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 47")
+    print("news.py version: 48")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
@@ -3044,7 +3207,8 @@ def upgraded_main(g):
                 new_fingerprints.append(fingerprint)
 
                 raw_items.append({"time_obj": israel_time,
-                                  "news_content": build_ai_text(item, source, israel_time)})
+                                  "news_content": build_ai_text(item, source, israel_time),
+                                  "link": link, "title": clean_title})
 
         if str(folder) == "5":
             w_item = weather_item(now_il)
@@ -3071,6 +3235,10 @@ def upgraded_main(g):
                 w_item = weather_item(now_il)
                 if w_item:
                     raw_items.append(w_item)
+        try:
+            enrich_items(raw_items, folder)
+        except Exception as e:
+            print(f"Enrichment failed (continuing with titles): {e}")
         # "---" משמש כמפריד, לכן מוסר מתוך הידיעות עצמן
         raw_text = "\n---\n".join(i["news_content"].replace("---", " ") for i in raw_items)
         if str(folder) in ("6", "7", "8"):
