@@ -871,8 +871,8 @@ def strip_all_category_headers(text):
 def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
-                      roster=None, hebrew_date=""):
-    print("ai_editor.py version: 48")
+                      roster=None, hebrew_date="", prev_mode="regular"):
+    print("ai_editor.py version: 49")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -1220,7 +1220,18 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     "גם אם ידיעות אחרות מופיעות לפניה. אם יש כמה דיווחים על אותו אירוע, אחד אותם לידיעה אחת פותחת. "
                     "אם בין הידיעות אין אחת שמתאימה לנושא הזה, התעלם מכלל זה.\n"
                 )
-        if folder_num == "1" and previous_editions:
+        if folder_num == "1" and previous_editions and prev_mode in ("extended", "midnight"):
+            _which = "מהדורת חצות הקודמת" if prev_mode == "midnight" else "המהדורה המורחבת הקודמת"
+            system_prompt += (
+                f"\n\nהקשר: להלן {_which}, להקשר בלבד. אל תקריא אותה מחדש.\n"
+                + previous_editions +
+                f"\n\nכללי המשך (חשובים): זו מהדורת סיכום. היא כוללת גם ידיעות ששודרו במהדורות הרגילות בשעות האחרונות, "
+                f"אבל לא ידיעה שכבר נאמרה ב{_which} (אותו אירוע, גם בניסוח אחר או ממקור אחר), אלא אם יש בה התפתחות או עובדה חדשה ברורה. "
+                "ידיעה שמסומנת בתחילתה בסוגריים \"כבר דווח\" נמחקת אלא אם יש בה עובדה חדשה. "
+                "כשיש התפתחות באירוע שדווח שם, אמור זאת בקצרה ובנוסח משתנה (\"בהמשך לדיווח קודם על ...\", \"עדכון נוסף בפרשה ...\"): "
+                "פתח במה שהיה במשפט קצר, ואז במה שחדש. אל תיצור התחדשות שאינה בידיעות החדשות, ואל תוסיף פרטים מהמהדורה הקודמת שאינם בידיעות.\n"
+            )
+        elif folder_num == "1" and previous_editions:
             system_prompt += (
                 "\n\nהקשר: להלן מהדורות קודמות מהשעות האחרונות, להקשר בלבד. אל תקריא אותן מחדש.\n"
                 + previous_editions +
