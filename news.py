@@ -1793,6 +1793,7 @@ GLOBES_HOME = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode
 GLOBES_ISRAEL = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=9917"
 GLOBES_REALESTATE = "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=607"
 JERUSALEM_WEATHER = gnews("תחזית ירושלים site:02ws.co.il when:2d")
+IMS_ALERTS_EN = "https://ims.gov.il/sites/default/files/ims_data/rss/alert/rssAlert_general_country_en.xml"
 
 EXTRA_SOURCES = {
     "1": [INN, YNET_FLASH, GLOBES_ISRAEL,
@@ -1873,7 +1874,16 @@ EXTRA_SOURCES = {
           gnews('"רמת שלמה" כביש when:7d'), gnews('"רמת שלמה" תחבורה ציבורית when:7d'),
           gnews('"רמת שלמה" תוכנית בנייה when:7d'), gnews('עיריית ירושלים "רמת שלמה" when:3d'),
           gnews("ירושלים site:kolhair.co.il when:1d"), gnews("ירושלים site:jdn.co.il when:1d"),
-          gnews("ירושלים site:hm-news.co.il when:1d")],
+          gnews("ירושלים site:hm-news.co.il when:1d"),
+          # v51: שאילתות נושא חרדיות-פוליטיות. נוספו בסוף הרשימה; כל מה שהיה קודם נשאר כמות שהיה.
+          gnews("גיוס חרדים when:1d"), gnews("עריקים חרדים when:1d"),
+          gnews("יהדות התורה when:1d"), gnews("דגל התורה when:1d"),
+          gnews("אגודת ישראל when:1d"), gnews('מפלגת ש"ס when:1d'),
+          gnews("מועצת גדולי התורה when:1d"), gnews("ועדות הכנסת חרדים when:1d"),
+          gnews("בני ישיבות מעצר when:1d"), gnews("המגזר החרדי ממשלה when:1d"),
+          gnews("הנהגה חרדית when:1d")],
+    # v51: אזהרות רשמיות של השירות המטאורולוגי (גוף ממשלתי), נוספו בסוף רשימת מקורות התחזית
+    "5": [IMS_ALERTS_EN],
 }
 
 # בשלוחות 5-8 מתקבלות ידיעות רק מהאתרים האלה. אפשר להוסיף או להוריד.
@@ -2511,6 +2521,22 @@ def next_edition_number(token, folder):
 
 
 
+def _ims_item_time(item):
+    """בפיד האזהרות של השירות המטאורולוגי אין תמיד תאריך פרסום; השעה נמצאת במזהה הפריט."""
+    from email.utils import parsedate_to_datetime
+    for key in ("published", "id", "guid", "updated"):
+        v = item.get(key)
+        if v:
+            try:
+                d = parsedate_to_datetime(str(v))
+                if d.tzinfo is None:
+                    d = d.replace(tzinfo=timezone.utc)
+                return d
+            except Exception:
+                pass
+    return None
+
+
 def build_ai_text(entry, source_url, published):
     """הטקסט שנשלח לעורך: כותרת ותקציר מלאים, כולל פיסוק, שמות לועזיים ושעה."""
     def clean(text):
@@ -2527,6 +2553,10 @@ def build_ai_text(entry, source_url, published):
         text = title + (". " + summary if summary and summary != title else "")
     if "02ws.co.il" in source_url:
         text = "תחזית לירושלים בלבד: " + text
+    if "ims.gov.il" in source_url:
+        text = re.sub(r'https?://\S+', '', text)
+        text = re.sub(r'\s+', ' ', text).strip()
+        text = "אזהרה רשמית של השירות המטאורולוגי (מנוסחת באנגלית, יש להקריא בעברית): " + text
     return f"[{published:%d.%m %H:%M}] {text}"
 
 
@@ -2931,7 +2961,7 @@ def save_prev_edition(token, now_il, edition, kind="regular"):
 # רוב המקורות הם חיפושי Google News, שמחזירים רק כותרת. כאן הקו פותח את הכתבה עצמה ומעביר לעורך את הפסקאות הראשונות.
 # בלי ספריות חדשות ובלי קריאות נוספות ל-Gemini. כל כשל בדרך משאיר את הידיעה עם הכותרת בלבד, כמו קודם.
 # כדי לכבות לגמרי: ENRICH_MAX_ITEMS = 0
-ENRICH_MAX_ITEMS = 30        # כמה ידיעות לכל היותר מועשרות בכל ריצה
+ENRICH_MAX_ITEMS = 40        # כמה ידיעות לכל היותר מועשרות בכל ריצה
 ENRICH_TIME_BUDGET = 45      # תקרת זמן כוללת בשניות. מעבר לכך ממשיכים עם מה שנאסף
 ENRICH_BODY_CHARS = 1300     # כמה תווים מהכתבה נשלחים לעורך
 ENRICH_FOLDERS = ("1", "7", "8")
@@ -3098,7 +3128,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 50")
+    print("news.py version: 52")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
@@ -3210,6 +3240,8 @@ def upgraded_main(g):
                 if getattr(item, "published_parsed", None):
                     published = datetime(*item.published_parsed[:6], tzinfo=timezone.utc)
                     israel_time = published.astimezone(TIMEZONE)
+                elif "ims.gov.il" in source and _ims_item_time(item):
+                    israel_time = _ims_item_time(item).astimezone(TIMEZONE)
                 else:
                     continue  # ידיעה בלי תאריך פרסום לא נחשבת חדשה
 
@@ -3232,11 +3264,20 @@ def upgraded_main(g):
                 title_fmt = clean_tts(clean_title)
                 summary_fmt = clean_tts(summary)
                 content = clean_tts(title_fmt if len(summary_fmt) < 15 else summary_fmt)
+                _is_ims = "ims.gov.il" in source
+                if _is_ims:
+                    # אזהרות השירות המטאורולוגי כתובות באנגלית: לא מסירים אותיות לועזיות ולא דורשים מילים בעברית
+                    _t = re.sub(r'<[^>]+>', ' ', item.title.strip())
+                    _s = re.sub(r'<[^>]+>', ' ', getattr(item, "summary", "") or "")
+                    clean_title = re.sub(r'\s+', ' ', _t).strip()
+                    content = re.sub(r'\s+', ' ', _t + " " + _s).strip()
                 if not content or len(content) < 10:
                     continue
                 if keywords and not any(k in content or k in clean_title for k in keywords):
                     continue
                 words = re.findall(r'[\u0590-\u05FF]+', content)
+                if _is_ims and len(words) < 3:
+                    words = re.findall(r'[A-Za-z0-9]+', content)
                 if len(words) < 3:
                     continue
 
