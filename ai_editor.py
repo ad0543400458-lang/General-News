@@ -83,10 +83,10 @@ def extra_rules(folder):
    ירושלים, מישור החוף (בני ברק אם יש נתון), ובקצרה צפון ודרום; (ב) כשיש הבדל משמעותי בגשם בין אזורים, ואז מציינים איפה יורד
    ואיפה לא. אחרת אל תפרט עיר או אזור. בפירוט אזורי: להיום מינימום ומקסימום בכל אחד מארבעת האזורים, בלי כמות גשם במילימטרים מכל אזור, ומחר בהכללה ובלי פירוט אזורי. אל תקריא כל מספר מכל עיר. בסוף מחר והימים הקרובים בקצרה, רק ימים שיש להם נתון.
    כתוב בשפה זורמת וטבעית, מספרים במילים כפי שאומרים, ובלי חזרה על אותו נתון.
-   אורך ומבנה בשלוחה 5 (מחייב): המהדורה כולה קצרה, עד כמאה וארבעים מילים. סדר קבוע: (1) היום: תמונת מצב כללית אחת בשניים-שלושה משפטים
+   אורך ומבנה בשלוחה 5 (מחייב): המהדורה תמציתית וקולחת (אין מגבלת אורך קשיחה, אבל בלי פירוט מיותר). סדר קבוע: (1) היום: תמונת מצב כללית אחת בשניים-שלושה משפטים
    (שמיים, גשם וסופות רעמים, אזהרות הצפה, שלג בחרמון אם יש), בלי לחזור על אותה תחזית פעמיים ובלי לפרט לפי אזורים. (2) משפט אחד של טמפרטורות
    להיום: מינימום ומקסימום בירושלים, בבני ברק (מישור החוף), בחיפה (צפון) ובבאר שבע (דרום). (3) מחר: משפט כללי אחד, ואם יש שינוי חד בטמפרטורה
-   מספר אחד או שניים בלבד. (4) הימים הקרובים: משפט אחד על המגמה (התחממות, התקררות, גשם חוזר), בלי טמפרטורות לפי עיר. תמיד אמור "מקסימום" ו"מינימום" ולעולם לא "מרבית", "מזערית", "מרבי" או "מזערי". אסור להקריא
+   מספר אחד או שניים בלבד. (4) הימים הקרובים: משפט אחד על המגמה (התחממות, התקררות, גשם חוזר), בלי טמפרטורות לפי עיר. בשלוחות 5 ו-6 הפתיח כבר אומר את היום, התאריך והשעה: אל תחזור עליהם בגוף ואל תכתוב היום יום או נכון לשעה. תמיד אמור "מקסימום" ו"מינימום" ולעולם לא "מרבית", "מזערית", "מרבי" או "מזערי". אסור להקריא
    טבלת ערים, אסור מילימטרים של גשם לפי אזור (מותר מספר אחד כללי רק אם יש אזהרת הצפה), ואסור פירוט של ארבעה ימים בארבע ערים.
    אם בידיעות יש גם תחזית מילולית מהשירות המטאורולוגי וגם נתוני מודל, שלב אותם לתחזית אחת ולא לשתי תחזיות.
    אסור לכתוב "יהיה נעים" או "ירד גשם" בלי פירוט אם הפירוט מופיע בידיעות. אם יש רק משפט כללי בלי נתונים, השמט את התחזית.
@@ -211,6 +211,7 @@ def extra_rules(folder):
         rules += """יא. בשלוחה 7 מותר להכניס גם פרויקט חדש, שכונה חדשה, אישורי בנייה, תוכניות בנייה, היתרים, מכרזי קרקעות,
    התחדשות עירונית וכל מהלך דומה שמגדיל את היצע הדירות בארץ. הבא כל ידיעה עם פרטיה ותו לא.
    אל תוסיף אחרי ידיעה משפט הסבר כמו "הגדלת היצע הדירות מסייעת לירידת מחירי הדירות", ואל תחזור על רעיון כזה בין ידיעות.
+   כל ידיעה חייבת להיות שלמה ומובנת לבדה, עם פרטים ממשיים (איפה, כמה, מי). ידיעה שיש בה רק כותרת או הבטחה לפרטים (למשל חמישה עשר יישובים שבהם המחירים צפויים לרדת, בלי לומר אילו) מושמטת.
    שלוחה זו עוסקת רק בדיור למגורים: מחירי דירות ושינויים בהם, היצע (תוכניות, פרויקטים, שכונות, התחדשות עירונית), ומצב שוק הדיור והמכירות. לא: עסקאות
    ונכסים מסחריים, מצב נזילות של חברות או אג"ח, הון אישי של יזמים או משקיעים, מינויים, ונפטרים. לכל היותר שמונה ידיעות, הכי חשובות קודם. בלי פנייה
    למאזינים ("חברים"), בלי סלנג ובלי משפט כפול. ידיעה שלא ברור ממנה מה קרה, השמט.
@@ -707,6 +708,17 @@ def strip_first_category_name(text):
 _DAYS_HE = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]
 
 
+CONNECTORS_RULE = """
+
+מילות קישור בין ידיעות ובין משפטים (בשימוש מדויק, כל אחת במקומה):
+- "במקביל": רק כששני אירועים התרחשו באותה שעה או שהם חלק מאותו נושא או אירוע מתמשך (למשל הפגנה ומעצרים בה). אל תשתמש בו כמעבר בין ידיעות שאינן קשורות, ולא יותר מפעמיים במהדורה.
+- "בנוסף" או "כמו כן": ידיעה נוספת באותה קטגוריה שאינה קשורה לקודמת.
+- "לעומת זאת", "מנגד" או "בתגובה": כשיש עמדה, טענה או תגובה של הצד השני על אותו עניין. "לעומת זאת" רק כשיש ניגוד אמיתי בין שני דברים (עמדות, נתונים או מצבים), ולא כמילת מעבר. בתגובה לדברי אדם: "בתגובה" או "מנגד", עם שם המגיב.
+- "על רקע", "לאחר ש", "כאשר", "בעקבות": רק בתוך משפט שלם. אל תכתוב משפט נפרד שמתחיל ב"על רקע" בלי נשוא, אלא חבר אותו בפסיק למשפט הקודם.
+- אל תפתח שתי ידיעות רצופות באותה מילת קישור.
+"""
+
+
 def date_context(now_dt):
     return (f"\n\nהתאריך עכשיו: יום {_DAYS_HE[now_dt.weekday()]}, {now_dt:%d.%m.%Y}. מילים יחסיות (היום, מחר, אתמול, \"ביום שלישי\") "
             "חייבות להיות נכונות ביחס ליום הזה. ידיעה שפורסמה בתאריך מוקדם יותר ואומרת \"מחר\" או \"היום\" מתורגמת ליום הנכון לפי "
@@ -757,6 +769,70 @@ def drop_stray_headline_markers(text):
     return new
 
 
+def vary_connectors(text):
+    """"במקביל" הוא מילת קישור לאירועים שמתרחשים באותו זמן או על אותו נושא, ולא מילת מעבר כללית. אחרי שתי הופעות, כל הופעה נוספת
+    בתחילת משפט מוחלפת לסירוגין ב"בנוסף" או "כמו כן". וגם: משפט קצר שמתחיל ב"על רקע" וללא פסיק (חלק משפט שנחתך) מחובר למשפט הקודם."""
+    count = 0
+    alt = ["בנוסף", "כמו כן"]
+    k = 0
+    def repl(m):
+        nonlocal count, k
+        count += 1
+        if count <= 2:
+            return m.group(0)
+        word = alt[k % 2]
+        k += 1
+        return m.group(1) + word + ","
+    new = re.sub(r'((?:^|[.!?]\s+|\n))במקביל,', repl, text)
+    def join_fragment(m):
+        frag = m.group(2)
+        if "," in frag or len(frag.split()) > 15:
+            return m.group(0)
+        return m.group(1) + ", " + frag
+    new = re.sub(r'([^\s.!?])\.\s+(על רקע [^.,!?\n]{3,}?\.)', join_fragment, new)
+    if new != text:
+        print("Adjusted connectors (במקביל / על רקע).")
+    return new
+
+
+_CAT_INLINE = re.compile(r'(^|[.!?]\s+|\n)(?:ב?חדשות (?:החוץ|כלליות)|בפוליטיקה|בבטחון|בביטחון|בתחבורה|בכלכלה(?: ונדל"ן)?|כלכלה ונדל"ן|במשפט|בבריאות|בחינוך|בקהילה|בעולם התורה|בטכנולוגיה|בחברה)\s*[,:.]\s*')
+
+
+def strip_inline_categories(text):
+    """בעדכון קצר: מסיר שם קטגוריה שנכתב בתחילת משפט ("בחדשות כלליות, ...")."""
+    new = _CAT_INLINE.sub(lambda m: m.group(1), text)
+    if new != text:
+        print("Removed inline category names from a short update.")
+    return new
+
+
+_WX_SENT = re.compile(r'תחזית|מזג האוויר|מזג אוויר|טמפרטורות|טמפרטורה|מעלות|ירידה בטמפרטורות|עלייה בטמפרטורות')
+_WX_WARN = re.compile(r'שיטפון|שיטפונות|הצפות|הצפה|סערה|סופה|סופת|שלג|אזהרה|התרעה|גל חום|שרב|סוער|ברד')
+
+
+def drop_weather_sentences(text):
+    """מהדורה שאינה מורחבת: משפטי תחזית רגילים מוסרים (אזהרות על שיטפון, סערה ושלג נשארים)."""
+    parts = re.split(r'(?<=[.!?])\s+', text)
+    kept = [p for p in parts if not (_WX_SENT.search(p) and not _WX_WARN.search(p))]
+    if len(kept) == len(parts):
+        return text
+    print(f"Removed {len(parts) - len(kept)} forecast sentence(s) from a regular edition.")
+    return " ".join(kept)
+
+
+_DT_REPEAT = re.compile(r'^\s*(?:עדכון תחזית|עדכוני התנועה|היום יום|נכון ליום|נכון לשעה|עדכון נכון|השעה [א-ת ]{2,25}(?:בבוקר|בצהריים|בערב|בלילה|אחר הצהריים)[.,]?$)')
+
+
+def drop_date_time_repeat(text):
+    """בתחזית ובתנועה הפתיח כבר אומר שעה ויום: מסיר משפט שחוזר על יום ושעה."""
+    parts = re.split(r'(?<=[.!?])\s+', text.strip())
+    kept = [p for p in parts if not _DT_REPEAT.match(p)]
+    if len(kept) == len(parts) or not kept:
+        return text
+    print(f"Removed {len(parts) - len(kept)} repeated day/time sentence(s).")
+    return " ".join(kept)
+
+
 def drop_empty_categories(text):
     """מסיר שורות של שמות קטגוריות בלי ידיעה אחריהן, וגם שורה שכולה רשימת שמות קטגוריות."""
     name_re = re.compile(r'(?:' + _CAT_NAMES + r')')
@@ -792,7 +868,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
                       roster=None, hebrew_date=""):
-    print("ai_editor.py version: 44")
+    print("ai_editor.py version: 46")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -819,7 +895,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
         def folder1_texts(count):
             if count <= 3:
                 intro_text = f"השעה {clean_time_str} אתם מאזינים לעדכון קצר."
-                outro_text = "עד כאן. תודה שהאזנתם."
+                outro_text = "עד כאן."
             else:
                 outro_text = "עד כאן המהדורה. תודה שהאזנתם ולהתראות במהדורה הבאה."
 
@@ -882,16 +958,16 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
             intro_text, outro_text = folder1_texts(items_count)
         elif folder_num == "5":
             intro_text = f"עדכון תחזית, השעה {clean_time_str}." + (f" {hebrew_date}." if hebrew_date else "")
-            outro_text = "עד כאן עדכון התחזית. תודה שהאזנתם."
+            outro_text = "עד כאן עדכון התחזית."
         elif folder_num == "6":
             intro_text = f"עדכוני התנועה, השעה {clean_time_str}." + (f" {hebrew_date}." if hebrew_date else "")
-            outro_text = "עד כאן עדכוני התנועה. תודה שהאזנתם."
+            outro_text = "עד כאן עדכוני התנועה."
         elif folder_num == "7":
             intro_text = f"עדכון מחירי הדיור, השעה {clean_time_str}."
-            outro_text = "עד כאן עדכון מחירי הדיור. תודה שהאזנתם."
+            outro_text = "עד כאן עדכון מחירי הדיור."
         elif folder_num == "8":
             intro_text = f"עדכוני השכונה, השעה {clean_time_str}."
-            outro_text = "עד כאן עדכוני השכונה. תודה שהאזנתם."
+            outro_text = "עד כאן עדכוני השכונה."
         else:
             intro_text = "אתם מאזינים למהדורת החדשות בחדשות המידע."
             outro_text = "עד כאן המהדורה. תודה שהאזנתם ולהתראות במהדורה הבאה."
@@ -1121,6 +1197,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                                    "דווח עובדתית בלבד.\n\n" + system_prompt[_e:])
         system_prompt += extra_rules(folder)
         system_prompt += date_context(now_dt)
+        system_prompt += CONNECTORS_RULE
         if folder_num == "1":
             system_prompt += roster_rule(roster)
         if folder_num == "1" and not (current_hour in (0, 7, 14, 19) or first_after_shabbat):
@@ -1247,6 +1324,9 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     raw_output = drop_empty_categories(raw_output)
                     if actual_count <= 3:
                         raw_output = strip_all_category_headers(raw_output)
+                        raw_output = strip_inline_categories(raw_output)
+                    if not (current_hour in (0, 7, 14, 19) or first_after_shabbat):
+                        raw_output = drop_weather_sentences(raw_output)
                     raw_output = fix_category_fit(raw_output)
                     raw_output = drop_repeated_sentences(raw_output)
                     raw_output = remove_extra_label(strip_first_category_name(raw_output))
@@ -1255,6 +1335,9 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     raw_output = fix_roster_titles(raw_output, roster)
                 else:
                     raw_output = drop_repeated_sentences(raw_output)
+                    if folder_num in ("5", "6"):
+                        raw_output = drop_date_time_repeat(raw_output)
+                raw_output = vary_connectors(raw_output)
                 body = prepare_text_for_tts(raw_output)
 
                 if len(body) < 40:
