@@ -2808,8 +2808,21 @@ def flash_edition(g, raw_text, alert, prev_ctx, now_il):
 PREV_EDITIONS_PATH = "ivr2:/1/prev_editions.txt"
 
 
-def load_prev_editions(token, now_il):
-    """טקסט המהדורות מהשעות האחרונות (עד 3, עד 8 שעות אחורה), כהקשר לעורך."""
+def _entry_kind(it, ts):
+    """סוג המהדורה השמורה: midnight / extended / regular. רשומות ישנות בלי סוג נקבעות לפי השעה."""
+    k = it.get("kind")
+    if k in ("midnight", "extended", "regular"):
+        return k
+    if ts.hour == 0:
+        return "midnight"
+    return "extended" if ts.hour in (7, 14, 19) else "regular"
+
+
+def load_prev_editions(token, now_il, mode="regular"):
+    """הקשר לעורך, לפי סוג המהדורה הנוכחית:
+    regular - עד 4 המהדורות האחרונות (כל סוג) מ-8 השעות האחרונות.
+    extended - רק המהדורה המורחבת או מהדורת חצות הקודמת (עד 60 שעות אחורה).
+    midnight - רק מהדורת חצות הקודמת (עד 60 שעות אחורה)."""
     if not token:
         return ""
     txt = yemot_download_text(token, PREV_EDITIONS_PATH)
@@ -2819,16 +2832,24 @@ def load_prev_editions(token, now_il):
         items = json.loads(txt)
     except Exception:
         return ""
-    out = []
-    for it in items[-4:]:
+    parsed = []
+    for it in items:
         try:
             ts = datetime.fromisoformat(it["ts"])
-            if (now_il - ts).total_seconds() > 8 * 3600:
-                continue
-            out.append(f"[מהדורת {ts:%H:%M}] {it['text']}")
+            parsed.append((ts, _entry_kind(it, ts), it["text"]))
         except Exception:
             continue
-    return "\n\n".join(out)
+    parsed.sort(key=lambda x: x[0])
+    if mode == "regular":
+        out = [f"[מהדורת {ts:%H:%M}] {t}" for ts, k, t in parsed[-4:]
+               if (now_il - ts).total_seconds() <= 8 * 3600]
+        return "\n\n".join(out)
+    wanted = ("midnight",) if mode == "midnight" else ("midnight", "extended")
+    for ts, k, t in reversed(parsed):
+        if k in wanted and 0 < (now_il - ts).total_seconds() <= 60 * 3600:
+            label = "מהדורת חצות הקודמת" if k == "midnight" else "המהדורה המורחבת הקודמת"
+            return f"[{label}, {ts:%d.%m %H:%M}] {t}"
+    return ""
 
 
 def _norm_words(s):
@@ -2841,7 +2862,7 @@ def _norm_words(s):
     return out
 
 
-def tag_repeated(raw_text, prev_ctx):
+def tag_repeated(raw_text, prev_ctx, tag_text="כבר דווח במהדורה קודמת"):
     """מסמן ידיעות שרוב המילים המייחדות שלהן כבר נאמרו במהדורות הקודמות. לא מוחק: העורך יכלול אותן רק אם יש בהן עובדה חדשה."""
     if not prev_ctx:
         return raw_text
@@ -2855,7 +2876,7 @@ def tag_repeated(raw_text, prev_ctx):
         w = _norm_words(body)
         if len(w) >= 8 and len(w & prev) / len(w) >= 0.55:
             m = re.match(r"^(\s*\[[^\]]*\]\s*)", c)
-            tag = "(כבר דווח במהדורה קודמת; כלול רק אם יש בו עובדה חדשה) "
+            tag = f"({tag_text}; כלול רק אם יש בו עובדה חדשה) "
             chunks[i] = (m.group(1) + tag + c[m.end():]) if m else tag + c
             tagged += 1
     if tagged:
@@ -2863,7 +2884,7 @@ def tag_repeated(raw_text, prev_ctx):
     return "\n---\n".join(chunks)
 
 
-def save_prev_edition(token, now_il, edition):
+def save_prev_edition(token, now_il, edition, kind="regular"):
     if not token or not edition:
         return
     items = []
@@ -2874,8 +2895,20 @@ def save_prev_edition(token, now_il, edition):
         except Exception:
             items = []
     body = re.sub(r"\s+", " ", edition).strip()[:4500]
-    items.append({"ts": now_il.isoformat(), "text": body})
-    items = items[-5:]
+    items.append({"ts": now_il.isoformat(), "kind": kind, "text": body})
+    # שומרים: 6 מהדורות רגילות אחרונות, 3 מורחבות ושתי מהדורות חצות
+    keep = []
+    counts = {"regular": 6, "extended": 3, "midnight": 2}
+    seen_k = {"regular": 0, "extended": 0, "midnight": 0}
+    for it in reversed(items):
+        try:
+            k = _entry_kind(it, datetime.fromisoformat(it["ts"]))
+        except Exception:
+            continue
+        if seen_k[k] < counts[k]:
+            seen_k[k] += 1
+            keep.append(it)
+    items = list(reversed(keep))
     yemot_upload_bytes(token, PREV_EDITIONS_PATH, "prev_editions.txt",
                        json.dumps(items, ensure_ascii=False).encode("utf-8"))
 
@@ -3053,7 +3086,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 48")
+    print("news.py version: 49")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
@@ -3258,6 +3291,7 @@ def upgraded_main(g):
                         + "\n---\n".join(_plain(i) for i in raw_items))
 
         prev_ctx = ""
+        prev_mode = "regular"
         roster_now = {}
         if str(folder) == "1":
             try:
@@ -3265,10 +3299,20 @@ def upgraded_main(g):
             except Exception as e:
                 print(f"Roster failed: {e}")
             try:
-                prev_ctx = load_prev_editions(os.environ.get("YEMOT_TOKEN", ""), now_il)
-                print(f"Previous editions context: {len(prev_ctx)} chars")
-                if not (now_il.hour in extended or first_after_shabbat):
-                    raw_text = tag_repeated(raw_text, prev_ctx)
+                if flash_mode:
+                    prev_mode = "regular"
+                elif now_il.hour == 0:
+                    prev_mode = "midnight"
+                elif now_il.hour in extended or first_after_shabbat:
+                    prev_mode = "extended"
+                else:
+                    prev_mode = "regular"
+                prev_ctx = load_prev_editions(os.environ.get("YEMOT_TOKEN", ""), now_il, prev_mode)
+                print(f"Previous editions context ({prev_mode}): {len(prev_ctx)} chars")
+                raw_text = tag_repeated(raw_text, prev_ctx, {
+                    "regular": "כבר דווח במהדורה קודמת",
+                    "extended": "כבר דווח במהדורה המורחבת הקודמת",
+                    "midnight": "כבר דווח במהדורת חצות הקודמת"}[prev_mode])
             except Exception as e:
                 print(f"Previous editions load failed: {e}")
         try:
@@ -3284,7 +3328,7 @@ def upgraded_main(g):
                     holiday=(g["holiday_info"](now_il) if str(folder) == "1" else None),
                     lead_hint=((tz_alert or {}).get("topic", "") + " - " + (tz_alert or {}).get("reason", "")
                                if (str(folder) == "1" and tz_alert) else ""),
-                    previous_editions=prev_ctx,
+                    previous_editions=prev_ctx, prev_mode=prev_mode,
                     roster=(roster_now if str(folder) == "1" else None),
                     hebrew_date=(hebrew_date_str(now_il) if str(folder) in ("5", "6") and 6 <= now_il.hour <= 9 else ""))
         except Exception as e:
@@ -3343,7 +3387,9 @@ def upgraded_main(g):
 
         if str(folder) == "1":
             try:
-                save_prev_edition(os.environ.get("YEMOT_TOKEN", ""), now_il, edition)
+                _kind = ("regular" if flash_mode else "midnight" if now_il.hour == 0
+                         else "extended" if (now_il.hour in extended or first_after_shabbat) else "regular")
+                save_prev_edition(os.environ.get("YEMOT_TOKEN", ""), now_il, edition, _kind)
             except Exception as e:
                 print(f"Previous edition save failed: {e}")
 
