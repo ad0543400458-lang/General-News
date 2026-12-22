@@ -94,6 +94,10 @@ def extra_rules(folder):
    טבלת ערים, אסור מילימטרים של גשם לפי אזור (מותר מספר אחד כללי רק אם יש אזהרת הצפה), ואסור פירוט של ארבעה ימים בארבע ערים.
    אם בידיעות יש גם תחזית מילולית מהשירות המטאורולוגי וגם נתוני מודל, שלב אותם לתחזית אחת ולא לשתי תחזיות.
    אסור לכתוב "יהיה נעים" או "ירד גשם" בלי פירוט אם הפירוט מופיע בידיעות. אם יש רק משפט כללי בלי נתונים, השמט את התחזית.
+   ב6. אזהרה רשמית של השירות המטאורולוגי: ידיעה שמסומנת "אזהרה רשמית של השירות המטאורולוגי" היא נתון ממשי ומותר, גם אם כתובה באנגלית.
+   הקרא אותה בעברית תקנית וקצרה: דרגת האזהרה (צהובה, כתומה או אדומה), התופעה (למשל רוחות חזקות, שיטפונות, סופות רעמים, ים סוער, חום כבד),
+   האזור והשעות. תרגם שמות אזורים לעברית. אזהרת רחצה בים או ים גבוה נאמרת בקצרה, ורק אם יש בה צורך למאזין. אל תוסיף פרטים שאינם בידיעה.
+   אזהרה שתוקפה פג (השעות שבה כבר עברו) אינה נאמרת.
 """
     if str(folder).strip() == "1":
         rules += """יד. במה לפתוח: הידיעה הפותחת היא הדרמטית והמעניינת ביותר למאזין ברגע זה. סדר העדיפויות:
@@ -254,6 +258,8 @@ HEADLINES_RULE = """
 חלק הכותרות בשלוחה 1 (חובה כשיש יותר מ-3 ידיעות):
 גוף המהדורה פותח במילה "כותרות." ואחריה חמש עד שבע כותרות. כל כותרת היא משפט קצר אחד של עד 12 מילים על הידיעות החשובות ביותר, בלי פירוט.
 אחרי הכותרות כתוב "ועכשיו בהרחבה." ורק אחר כך את הקטגוריות והידיעות המפורטות.
+דיוק כותרות (חובה): כל כותרת תואמת במדויק את העובדות בידיעה המפורטת שלה: מי עשה, למי ונגד מי. אל תחליף קבוצה בקבוצה אחרת
+(למשל "אזרחים ערבים" ב"מפגינים") ואל תשנה את מי שנפגע או את מי שתקף. כותרת שאינה ניתנת לניסוח מדויק בקצרה, תנוסח מחדש או תימחק.
 """
 
 
@@ -283,6 +289,37 @@ NO_HEADLINES_RULE = """
 """
 
 
+EXTENDED_COMPLETE_RULE = """
+
+מהדורה מורחבת: השלמה (חובה). זו מהדורת סיכום, ולכן היא כוללת כל ידיעה בטקסט שיש בה עובדה ממשית (מי, מה, איפה, מספר או ציטוט), בכל הקטגוריות,
+כולל ידיעות שהיו במהדורות הרגילות שבין המהדורה המורחבת הקודמת לעכשיו. אל תדלג על ידיעה כדי לקצר, ואל תאחד כמה ידיעות שונות לשורה כללית.
+מותר להשמיט רק: ידיעה שכבר נאמרה במהדורה המורחבת הקודמת בלי התפתחות, ידיעה בלי עובדה ממשית, וכפילות של אותו אירוע (אז מאחדים לידיעה אחת מלאה).
+לפני שאתה מסיים, עבור על הטקסט שקיבלת ובדוק שכל אירוע נפרד נכלל.
+"""
+
+
+EVENING_FORECAST_RULE = """
+
+תחזית במהדורת 19:00: אל תפתח ב"היום" ואל תאמר טמפרטורת מקסימום ומינימום של היום, כי היום כבר מאחורינו.
+התחזית היא להלילה הקרוב, למחר ולימים הבאים: מצב השמיים, גשם, רוחות ואזהרות, מגמת הטמפרטורות, ומינימום הלילה אם הוא כתוב בידיעות.
+הוראה זו גוברת על כל הוראה אחרת בנושא הטמפרטורות של היום.
+"""
+
+
+CATEGORY_PLACEMENT_RULE = """
+
+שיוך לקטגוריות (חובה): ידיעה נכנסת לקטגוריה רק אם היא באמת שלה. "בעולם התורה" ו"בקהילה" מכילות רק ידיעות על תורה, ישיבות, רבנים, חרדים ומוסדותיהם.
+ידיעה על אוניברסיטה, נשיא המדינה, אירוע כללי, סטודנטים או אזרחים אינה חרדית גם אם היא באה אחרי ידיעה חרדית: היא "חדשות כלליות" או הקטגוריה הנכונה לה.
+כל ידיעה נכתבת בשורה משלה, ושם הקטגוריה בשורה נפרדת לפניה. ידיעה בלי קטגוריה משלה לעולם לא מצורפת לקטגוריה הקודמת רק מפני שהיא באה אחריה.
+"""
+
+
+REPEAT_STRICT_RULE = """
+(4) חזרה על פרטים: גם פרט משני של אירוע שכבר דווח (מתנה, פרטי נחיתה, מקום או שעת פגישה, ציטוט שנאמר) אינו חוזר אם אין בו עובדה חדשה. כשהאירוע עדיין מתפתח,
+אמור רק מה שחדש מאז המהדורה הקודמת. ידיעה כללית שחוזרת על ידיעה שכבר נמסרה בפירוט, בלי פרט חדש, מושמטת.
+"""
+
+
 COUNT_RULE = """
 
 שורת ספירה (חובה בשלוחה 1): בשורה הראשונה של הפלט כתוב בדיוק ITEMS= ואחריו מספר הידיעות העצמאיות שנכנסו בפועל
@@ -308,6 +345,8 @@ def check_facts(client, news_text, draft, folder):
         "אם בטיוטה יש חלק כותרות ואחריו \"ועכשיו בהרחבה\", בדוק שהידיעה הראשונה בגוף היא הידיעה הראשונה בכותרות ושסדר הגוף זהה לסדר הכותרות. "
         "אם לא, העבר את הידיעה (עם כל מה שקשור אליה) לפתיחת הגוף, ושמור שלכל קטגוריה יש שורת שם משלה, כולל הקטגוריה הראשונה בגוף. "
         "ידיעה שאין לה הרחבה בגוף: מחק את הכותרת שלה. "
+        "בדוק שכל כותרת תואמת במדויק את העובדות בידיעה המפורטת שלה (מי עשה, למי, נגד מי, כמה). כותרת שמסלפת, תקן אותה לפי הגוף. "
+        "בדוק גם שידיעה מקטגוריה אחרת אינה מופיעה תחת \"בעולם התורה\" או \"בקהילה\" כשאין לה קשר לתורה או לחרדים: העבר אותה ל\"חדשות כלליות\". "
         "החזר רק את הטקסט המתוקן, בלי הערות ובלי סימני עיצוב."
         + extra_rules(folder)
     )
@@ -645,6 +684,72 @@ def fix_category_fit(text):
     return head + "\n".join(lines)
 
 
+_TORAH_STRICT = re.compile(
+    r'(?<![א-ת])[הובלמכש]{0,2}(?:(?:רבי|רב)(?![א-ת])|רבנ[א-ת]*|אדמו[א-ת]*|חסיד[א-ת]*|ישיב[א-ת]*|תורה|גמרא|כולל[א-ת]*|'
+    r'בית מדרש|סיום|גדולי|בחורי|לומדי|דף היומי|תלמוד|הלכה|מצווה|מצוות|בית כנסת|בתי כנסת|קהילת)')
+_CONT_START = re.compile(r'^\s*(?:במקביל|בנוסף|כמו כן|מנגד|בהמשך|לדבריו|לדבריה|הוא |היא |הם |הן )')
+
+
+def refile_misplaced_items(text):
+    """ידיעה (שורה) שאין לה קשר לנושא של "בעולם התורה" או "בקהילה" מועברת ל"חדשות כלליות"."""
+    m = re.search(r'ועכשיו בהרחבה\s*[.:]?\s*', text)
+    start = m.end() if m else 0
+    head, body = text[:start], text[start:]
+    lines = body.split("\n")
+    hdr = re.compile(r'^\s*[*#>\-\s]*(' + _CAT_NAMES + r')\s*[.:]?\s*$')
+    idx = [i for i, ln in enumerate(lines) if hdr.match(ln)]
+    if len(idx) < 2:
+        return text
+    pre = lines[:idx[0]]
+    secs = []
+    for n, i in enumerate(idx):
+        end = idx[n + 1] if n + 1 < len(idx) else len(lines)
+        name = hdr.match(lines[i]).group(1)
+        kind = next((k for rx, k in _CAT_KIND if rx.match(name)), None)
+        secs.append({"hdr": lines[i], "name": name, "kind": kind, "lines": lines[i + 1:end]})
+    moved_total = 0
+    for pos, s in enumerate(secs):
+        if s["kind"] not in ("torah", "community"):
+            continue
+        blocks = [(j, ln) for j, ln in enumerate(s["lines"]) if ln.strip()]
+        if len(blocks) < 2:
+            continue
+        keep, move = [], []
+        for j, ln in blocks:
+            probe = re.sub(r'(?:יהדות|דגל) התורה', ' ', ln) if s["kind"] == "torah" else ln
+            fits = _TORAH_STRICT.search(probe) if s["kind"] == "torah" else _FIT[s["kind"]].search(probe)
+            if fits or _CONT_START.match(ln):
+                keep.append(j)
+            else:
+                move.append((j, ln))
+        if not move or not keep:
+            continue
+        gen = None
+        for q in range(pos - 1, -1, -1):
+            if secs[q]["name"] in ("חדשות כלליות", "בחדשות כלליות"):
+                gen = secs[q]
+                break
+        if gen is None:
+            gen = {"hdr": "חדשות כלליות.", "name": "חדשות כלליות", "kind": None, "lines": []}
+            secs.insert(pos, gen)
+        mv = {j for j, _ in move}
+        while gen["lines"] and not gen["lines"][-1].strip():
+            gen["lines"].pop()
+        for _, ln in move:
+            gen["lines"].append(ln)
+        gen["lines"].append("")
+        s["lines"] = [ln for j, ln in enumerate(s["lines"]) if j not in mv]
+        moved_total += len(move)
+    if not moved_total:
+        return text
+    out = list(pre)
+    for s in secs:
+        out.append(s["hdr"])
+        out.extend(s["lines"])
+    print(f"Re-filed {moved_total} misplaced item(s) from Torah/community sections to general news.")
+    return head + "\n".join(out)
+
+
 def _words(s):
     return set(w for w in re.findall(r'[\u05d0-\u05ea0-9]{3,}', s))
 
@@ -872,7 +977,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
                       roster=None, hebrew_date="", prev_mode="regular"):
-    print("ai_editor.py version: 50")
+    print("ai_editor.py version: 52")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -1212,6 +1317,11 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                               "נתוני תחזית. הוראה זו גוברת על כל הוראה אחרת בנושא התחזית.\n")
         if folder_num == "1":
             system_prompt += COUNT_RULE
+            system_prompt += CATEGORY_PLACEMENT_RULE
+            if (current_hour in (0, 7, 14, 19) or first_after_shabbat) and not (items_count <= 3):
+                system_prompt += EXTENDED_COMPLETE_RULE
+            if current_hour == 19 and not first_after_shabbat:
+                system_prompt += EVENING_FORECAST_RULE
             if lead_hint:
                 system_prompt += (
                     "\n\nכלל פתיחה מחייב: ידיעה זו כבר הוגדרה כדרמטית במיוחד וגרמה להתראה מיידית למאזינים: "
@@ -1240,6 +1350,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                 "ואז במה שחדש, כך שהמאזין שלא שמע את המהדורה הקודמת יבין את כל הסיפור, ומי ששמע יבין שזו התפתחות. "
                 "(2) כלל חד: לפני שאתה כותב כל ידיעה, בדוק אותה מול המהדורות הקודמות. ידיעה שמסומנת בתחילתה בסוגריים \"כבר דווח במהדורה קודמת\" נמחקת אלא אם יש בה עובדה חדשה ברורה. ידיעה על אירוע שכבר דווח, שאין בה עובדה חדשה (נתון, אדם, החלטה, תגובה, תוצאה), נמחקת לגמרי ולא תחזור במהדורה רגילה, גם אם ניסוחה שונה וגם אם היא ממקור אחר ובאה בכותרת אחרת. מותר רק לחדש. מהדורה מורחבת (סיכום) רשאית לכלול גם אירועים שדווחו קודם, בקצרה ובלי לחזור על כל הפרטים. "
                 "(3) אל תיצור התחדשות שאינה בידיעות החדשות, ואל תוסיף פרטים מהמהדורות הקודמות שאינם בידיעות החדשות.\n"
+                + REPEAT_STRICT_RULE
             )
         prompt_without_freshness = system_prompt
         # מהדורת חצות ומוצאי שבת מסכמות יום שלם, ולכן כלל הטריות לא חל עליהן
@@ -1346,6 +1457,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     if not (current_hour in (0, 7, 14, 19) or first_after_shabbat):
                         raw_output = drop_weather_sentences(raw_output)
                     raw_output = fix_category_fit(raw_output)
+                    raw_output = refile_misplaced_items(raw_output)
                     raw_output = drop_repeated_sentences(raw_output)
                     raw_output = remove_extra_label(strip_first_category_name(raw_output))
                     raw_output = drop_unfit_support(raw_output)
