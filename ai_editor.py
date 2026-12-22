@@ -868,7 +868,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
                       roster=None, hebrew_date=""):
-    print("ai_editor.py version: 46")
+    print("ai_editor.py version: 47")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -897,7 +897,10 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                 intro_text = f"השעה {clean_time_str} אתם מאזינים לעדכון קצר."
                 outro_text = "עד כאן."
             else:
-                outro_text = "עד כאן המהדורה. תודה שהאזנתם ולהתראות במהדורה הבאה."
+                if current_hour in (0, 7, 14, 19) or first_after_shabbat:
+                    outro_text = "עד כאן המהדורה. תודה שהאזנתם ולהתראות במהדורה הבאה."
+                else:
+                    outro_text = "עד כאן המהדורה. להתראות במהדורה הבאה."
 
                 if current_hour == 0:
                     intro_text = (
