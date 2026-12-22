@@ -2511,7 +2511,7 @@ def build_ai_text(entry, source_url, published):
         # בגוגל חדשות התקציר הוא רק הכותרת ושם האתר
         text = re.sub(r'\s+-\s+[^\-]{2,40}$', '', title)
     else:
-        summary = clean(entry.get("summary", ""))[:900]
+        summary = clean(entry.get("summary", ""))[:3000]
         text = title + (". " + summary if summary and summary != title else "")
     if "02ws.co.il" in source_url:
         text = "תחזית לירושלים בלבד: " + text
@@ -2734,9 +2734,10 @@ def build_roster(token, raw_text):
 
 _HEB_MONTHS = {1: "ניסן", 2: "אייר", 3: "סיוון", 4: "תמוז", 5: "אב", 6: "אלול", 7: "תשרי", 8: "חשוון", 9: "כסלו",
                10: "טבת", 11: "שבט", 12: "אדר", 13: "אדר שני"}
-_HEB_DAYS = {1: "אחד", 2: "שניים", 3: "שלושה", 4: "ארבעה", 5: "חמישה", 6: "שישה", 7: "שבעה", 8: "שמונה", 9: "תשעה",
-             10: "עשרה", 11: "אחד עשר", 12: "שנים עשר", 13: "שלושה עשר", 14: "ארבעה עשר", 15: "חמישה עשר",
-             16: "שישה עשר", 17: "שבעה עשר", 18: "שמונה עשר", 19: "תשעה עשר", 20: "עשרים", 30: "שלושים"}
+_HEB_DAY_LETTERS = {1: "אלף", 2: "בית", 3: "גימל", 4: "דלת", 5: "הא", 6: "ואו", 7: "זין", 8: "חית", 9: "טית", 10: "יוד",
+                    11: "יוד אלף", 12: "יוד בית", 13: "יוד גימל", 14: "יוד דלת", 15: "טו", 16: "טז", 17: "יוד זין",
+                    18: "יוד חית", 19: "יוד טית", 20: "כף", 21: "כף אלף", 22: "כף בית", 23: "כף גימל", 24: "כף דלת",
+                    25: "כף הא", 26: "כף ואו", 27: "כף זין", 28: "כף חית", 29: "כף טית", 30: "למד"}
 
 
 def hebrew_date_str(now_il):
@@ -2748,10 +2749,7 @@ def hebrew_date_str(now_il):
             name = "אדר ראשון"
         else:
             name = _HEB_MONTHS[m]
-        if d in _HEB_DAYS:
-            day_words = _HEB_DAYS[d]
-        else:
-            day_words = f"{_HEB_DAYS[(d // 10) * 10]} ו{_HEB_DAYS[d % 10]}"
+        day_words = _HEB_DAY_LETTERS.get(d, str(d))
         return f"יום {_WEEKDAYS_HE[now_il.weekday()]}, {day_words} ב{name}"
     except Exception as e:
         print(f"Hebrew date failed: {e}")
@@ -2892,7 +2890,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 44")
+    print("news.py version: 46")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
