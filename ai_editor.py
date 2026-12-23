@@ -310,12 +310,20 @@ V53_QUALITY_RULES = """
 (4) תאריך: אל תזכיר תאריך לועזי (למשל "23 בדצמבר 2026") בשום מקום. אם צריך תאריך, רק התאריך העברי כפי שניתן לך, ובדרך כלל אין צורך.
 (5) מזג אוויר: רק מה שכתוב במפורש בנתוני התחזית שבידיעות. אל תכתוב "סיכוי לגשם" או "מעונן" או "בהיר" אם אין לכך מקור בנתונים. תיאור השמיים והגשם נשמר זהה
     בכל המהדורה. אם נתוני התחזית סותרים זה את זה, אל תבחר בעצמך: כתוב רק את מה שמוסכם.
+    אל תסתור את עצמך בתוך התחזית (ירידה בטמפרטורות ואחר כך עלייה לאותו יום), כתוב בלשון עתיד בלבד, ואל תכתוב סיכום עבר כמו "הימים הקרובים התאפיינו".
 (6) לא מתאים לקו: בידור וקולנוע וטלוויזיה, פטירת אישי תרבות וקולנוע חילוניים, ועבודות כבישים או שיפוצים עירוניים מקומיים (למשל קרצוף כביש ברחוב בעיר) ללא
     השפעה רחבה. ידיעות כאלה אינן נכללות.
 (7) שיעורי רבנים: ידיעה שכולה "הרב פלוני מסר שיעור בעניין כך וכך" בלי אמירה או החלטה חדשה בענייני הציבור (גיוס, ממשלה, קריאה, הנחיה, פסק) אינה מעניינת: אל תכלול אותה.
 (8) קטגוריות: כדי שהקטגוריות לא יישמעו מקוטעות, קטגוריה שיש בה ידיעה אחת בלבד ושאינה חשובה במיוחד, ובמיוחד "בתחבורה", "בטכנולוגיה" ו"בחינוך", מוזגת
     לסוף "חדשות כלליות" (תנועה שוטפת ממילא בשלוחה 6). "בתחבורה" נפתחת רק מהסוג של שתי ידיעות ומעלה או כשיש אירוע תחבורתי גדול. "כלכלה ונדל"ן" נשארת
     קטגוריה אחת, וידיעות צרכנות (מחירים, ארנונה, חשמל, מסים) פותחות אותה.
+(10) אירוע אחד נאמר פעם אחת בלבד בכל המהדורה, בקטגוריה אחת. הפגנות, מהומות וחסימות בעקבותיהן הן חדשות כלליות או ביטחון, לא תחבורה. אל תחזור על אותו אירוע
+    בכותרות ובגוף בשתי קטגוריות. ידיעה שכבר נאמרה במהדורה קודמת: אמור רק את החלק החדש, בלי לחזור על מה שכבר נאמר.
+(11) חדשות החוץ: רק אירוע שמשפיע על ישראל או על יהודים, או אסון או אירוע עולמי גדול, ולא יותר משלוש ידיעות קצרות. אל תכלול ידיעות שוליות
+    (מכירת מבנים, עתירות בבחירות מקומיות בעולם, חנוכת שדות תעופה, סטטיסטיקות תנועה).
+(12) אל תמסור נתונים על נשים בשירות הצבאי (מספר נשות צוות אוויר, בוגרות קורס, שילוב נשים). הזכר את הטקס או את דברי הדובר בלבד.
+(13) בידיעות בריאות אל תזכיר הריון או נשים הרות. כתוב "מאחז" ולא "מאחז בלתי חוקי", וניסוח ניטרלי כמו "פינוי מאחז". אל תוסיף "לשעבר" לתפקיד נוכחי.
+(14) בתחזית תיאור שמיים אחד בלבד לכל מקטע, בלי חזרה כמו "מעונן חלקית עם שמיים מעוננים חלקית".
 (9) חדשות צרכנות וכלכלת המשפחה (התייקרויות, מחירים, ארנונה, חשמל, מים, מס, חוק ההסדרים, מס רכישה, קרנות השתלמות) הן חשובות לציבור: כלול אותן בקטגוריית הכלכלה.
 """
 
@@ -857,7 +865,7 @@ def _canon(name):
     return None
 
 
-def complete_extended(client, news_text, draft, folder, previous_editions=""):
+def complete_extended(client, news_text, draft, folder, previous_editions="", since_editions=""):
     """מהדורה מורחבת: בדיקת השלמה. משווה את הידיעות הגולמיות לטיוטה ומוסיף ידיעות עם עובדה ממשית שחסרות."""
     from google.genai import types
     import json as _json
@@ -879,7 +887,9 @@ def complete_extended(client, news_text, draft, folder, previous_editions=""):
                 model=FACT_MODEL,
                 config=types.GenerateContentConfig(system_instruction=system, temperature=0.0,
                                                    response_mime_type="application/json"),
-                contents=f"ידיעות המקור:\n{news_text}\n\nהטיוטה:\n{draft}",
+                contents=(f"ידיעות המקור:\n{news_text}\n\n"
+                          + (f"מהדורות שכבר נאמרו מאז המהדורה המורחבת הקודמת (גם ידיעות מהן חייבות להופיע בטיוטה, אם הן עדיין רלוונטיות ובעלות עובדה):\n{since_editions}\n\n" if since_editions else "")
+                          + f"הטיוטה:\n{draft}"),
             )
             raw = (resp.text or "").strip()
             data = _json.loads(raw)
@@ -948,6 +958,147 @@ def complete_extended(client, news_text, draft, folder, previous_editions=""):
     out.extend(tail)
     print(f"Completeness check added {added} missing item(s).")
     return head + "\n".join(out)
+
+
+_POL_RX = re.compile(r'חבר(?:ת)? הכנסת|ח"כ|סגן שר|סגנית שר|שר(?:ה)? (?:ה|ב)|ראש הממשלה|קואליציה|אופוזיציה|מליאת הכנסת|ועדת (?:ה)?כנסת|הממשלה|הקבינט|יושב ראש (?:הוועדה|הכנסת)')
+
+
+def refile_politics_from_community(text):
+    """ידיעה פוליטית (חברי כנסת, שרים, ממשלה) שהגיעה ל"בקהילה" או ל"בעולם התורה" ואין בה תוכן תורני עובר ל"בפוליטיקה"."""
+    m = re.search(r'ועכשיו בהרחבה\s*[.:]?\s*', text)
+    start = m.end() if m else 0
+    head, body = text[:start], text[start:]
+    lines = body.split("\n")
+    hdr = re.compile(r'^\s*[*#>\-\s]*(' + _CAT_NAMES + r')\s*[.:]?\s*$')
+    idx = [i for i, ln in enumerate(lines) if hdr.match(ln)]
+    if not idx:
+        return text
+    pre = lines[:idx[0]]
+    secs = []
+    for n, i in enumerate(idx):
+        end = idx[n + 1] if n + 1 < len(idx) else len(lines)
+        name = hdr.match(lines[i]).group(1)
+        kind = next((k for rx, k in _CAT_KIND if rx.match(name)), None)
+        secs.append({"hdr": lines[i], "name": name, "kind": kind, "lines": lines[i + 1:end]})
+    moved = []
+    for s in secs:
+        if s["kind"] not in ("torah", "community"):
+            continue
+        keep = []
+        for ln in s["lines"]:
+            probe = re.sub(r'(?:יהדות|דגל) התורה', ' ', ln)
+            if ln.strip() and _POL_RX.search(ln) and not _TORAH_STRICT.search(probe):
+                moved.append(ln)
+            else:
+                keep.append(ln)
+        s["lines"] = keep
+    if not moved:
+        return text
+    pol = next((s for s in secs if s["name"] in ("פוליטיקה", "בפוליטיקה")), None)
+    if pol is None:
+        pol = {"hdr": "בפוליטיקה.", "name": "בפוליטיקה", "kind": None, "lines": []}
+        secs.insert(0, pol)
+    while pol["lines"] and not pol["lines"][-1].strip():
+        pol["lines"].pop()
+    for ln in moved:
+        pol["lines"] += [ln, ""]
+    out = list(pre)
+    for s in secs:
+        out.append(s["hdr"])
+        out.extend(s["lines"])
+    print(f"Re-filed {len(moved)} political item(s) from community/Torah to politics.")
+    return head + "\n".join(out)
+
+
+def drop_cross_category_dupes(text):
+    """אותו אירוע בשתי קטגוריות באותה מהדורה: משאיר רק את הראשון."""
+    m = re.search(r'ועכשיו בהרחבה\s*[.:]?\s*', text)
+    start = m.end() if m else 0
+    head, body = text[:start], text[start:]
+    lines = body.split("\n")
+    seen = []
+    out, dropped = [], 0
+    for ln in lines:
+        toks, bi = _bigrams(ln)
+        if len(toks) >= 10 and bi:
+            ts = set(toks)
+            dup = False
+            for pt, pb in seen:
+                small = min(len(ts), len(pt))
+                if small and len(ts & pt) >= 6 and len(ts & pt) / small >= 0.5 and len(bi & pb) / min(len(bi), len(pb)) >= 0.35:
+                    dup = True
+                    break
+            if dup:
+                dropped += 1
+                continue
+            seen.append((ts, bi))
+        out.append(ln)
+    if not dropped:
+        return text
+    print(f"Dropped {dropped} paragraph(s) repeating an event already said in another category.")
+    return head + "\n".join(out)
+
+
+def drop_repeated_sentences_vs_previous(text, previous_editions):
+    """מהדורה רגילה: משפט שחוזר כמעט מילה במילה על מהדורה קודמת נמחק, גם בתוך פסקה שיש בה גם חלק חדש."""
+    if not previous_editions or not text.strip():
+        return text
+    ptoks, pbi = _bigrams(previous_editions)
+    pset = set(ptoks)
+    m = re.search(r'ועכשיו בהרחבה\s*[.:]?\s*', text)
+    start = m.end() if m else 0
+    head, body = text[:start], text[start:]
+    lines = body.split("\n")
+    out, nd = [], 0
+    for ln in lines:
+        sents = re.split(r'(?<=[.!?])\s+', ln.strip())
+        if len(sents) < 2:
+            out.append(ln)
+            continue
+        kept, first_dropped = [], False
+        for i, sn in enumerate(sents):
+            w, b = _bigrams(sn)
+            if len(w) >= 8 and b:
+                cont = sum(1 for x in set(w) if x in pset) / len(set(w))
+                bc = len(b & pbi) / len(b)
+                if cont >= 0.85 and bc >= 0.6:
+                    nd += 1
+                    if i == 0:
+                        first_dropped = True
+                    continue
+            kept.append(sn)
+        if len(kept) == len(sents):
+            out.append(ln)
+            continue
+        if sum(len(_bigrams(k)[0]) for k in kept) < 6:
+            continue
+        txt = " ".join(kept)
+        if first_dropped and not txt.startswith("בהמשך"):
+            txt = "בהמשך לידיעה הקודמת, " + txt
+        out.append(txt)
+    if not nd:
+        return text
+    print(f"Dropped {nd} sentence(s) repeating previous editions.")
+    return head + "\n".join(out)
+
+
+_PREG_RX = re.compile(r'(?:,\s*|\s+)ו?-?(?:[\u05d0-\u05ea0-9]+\s)?(?:נשים הרות|נשים בהריון|יולדות)')
+_WOMEN_ARMY_RX = re.compile(r'נשות צוות|נשים בוגרות|בוגרות קורס|שילובן של|לוחמי ולוחמות האוויר')
+_WX_DUP_RX = re.compile(r'(מעונן חלקית|מעונן|בהיר) עם שמיים (?:מעוננים חלקית|מעוננים|בהירים)')
+
+
+def clean_v56(text):
+    """ניקוי: הריון, נתוני נשים בצבא, "מאחז בלתי חוקי", "לשעבר" שנוסף בטעות ותיאור שמיים כפול."""
+    new = _PREG_RX.sub("", text)
+    sents = re.split(r'(?<=[.!?])(\s+)', new)
+    new = "".join(s for s in sents if not _WOMEN_ARMY_RX.search(s)) if _WOMEN_ARMY_RX.search(new) else new
+    for a, b in (("מאחז בלתי חוקי", "מאחז"), ("מאחזים בלתי חוקיים", "מאחזים"), ("המאחז הבלתי חוקי", "המאחז"),
+                 ("מאחז לא חוקי", "מאחז")):
+        new = new.replace(a, b)
+    new = _WX_DUP_RX.sub(r'\1', new)
+    if new != text:
+        print("v56 cleanup applied (pregnancy / women-in-army / terminology / weather duplicate).")
+    return new
 
 
 def drop_repeated_sentences(text):
@@ -1059,6 +1210,13 @@ def fix_roster_titles(text, roster):
                + fuzzy(words[0]) + r' ' + fuzzy(words[-1]) + r')')
         text, n = re.subn(pat, lambda m: f"{title} {m.group(1)}", text)
         count += n
+    for title, name in roster.items():
+        if title not in ROSTER_TITLES or not name or len(name.split()) < 2:
+            continue
+        w0 = name.split()[0]
+        pat = r'(' + re.escape(title) + r') לשעבר(?= ' + "".join("\u05d9?" if ch == "\u05d9" else re.escape(ch) for ch in w0) + r')'
+        text, n = re.subn(pat, r'\1', text)
+        count += n
     if count:
         print(f"Fixed {count} wrong title(s) from the office-holder roster.")
     return text
@@ -1083,7 +1241,7 @@ def vary_connectors(text):
     def repl(m):
         nonlocal count, k
         count += 1
-        if count <= 2:
+        if count <= 1:
             return m.group(0)
         word = alt[k % 2]
         k += 1
@@ -1172,8 +1330,8 @@ def strip_all_category_headers(text):
 def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
-                      roster=None, hebrew_date="", prev_mode="regular"):
-    print("ai_editor.py version: 54")
+                      roster=None, hebrew_date="", prev_mode="regular", since_editions=""):
+    print("ai_editor.py version: 56")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -1647,7 +1805,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     return ""
                 if folder_num == "1" and actual_count > 3 and (current_hour in (0, 7, 14, 19) or first_after_shabbat):
                     try:
-                        raw_output = complete_extended(client, news_text, raw_output, folder, previous_editions)
+                        raw_output = complete_extended(client, news_text, raw_output, folder, previous_editions, since_editions)
                     except Exception as e:
                         print(f"Completeness step skipped: {e}")
 
@@ -1662,10 +1820,14 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                         raw_output = drop_weather_sentences(raw_output)
                     raw_output = fix_category_fit(raw_output)
                     raw_output = refile_misplaced_items(raw_output)
+                    raw_output = refile_politics_from_community(raw_output)
                     raw_output = drop_repeated_sentences(raw_output)
+                    raw_output = drop_cross_category_dupes(raw_output)
                     raw_output = strip_gregorian_date(raw_output)
                     if not (current_hour in (0, 7, 14, 19) or first_after_shabbat):
                         raw_output = drop_repeated_vs_previous(raw_output, previous_editions)
+                        if "NO_NEWS" not in raw_output:
+                            raw_output = drop_repeated_sentences_vs_previous(raw_output, previous_editions)
                         if "NO_NEWS" in raw_output:
                             print("Gemini output only repeated earlier editions: no edition.")
                             return ""
@@ -1673,6 +1835,8 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     raw_output = drop_unfit_support(raw_output)
                     raw_output = drop_weather_headline(raw_output)
                     raw_output = fix_roster_titles(raw_output, roster)
+                    raw_output = clean_v56(raw_output)
+                    raw_output = drop_empty_categories(raw_output)
                 else:
                     raw_output = drop_repeated_sentences(raw_output)
                     if folder_num in ("5", "6"):
