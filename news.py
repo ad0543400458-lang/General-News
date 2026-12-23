@@ -2926,6 +2926,38 @@ def load_prev_editions(token, now_il, mode="regular"):
     return ""
 
 
+def load_since_editions(token, now_il):
+    """מהדורה מורחבת או מהדורת חצות: כל המהדורות הרגילות והקצרות שנאמרו מאז המהדורה המורחבת (או חצות) הקודמת.
+    משמש לבדיקת השלמה: המורחבת חייבת לכלול גם מה שנאמר בהן."""
+    if not token:
+        return ""
+    txt = yemot_download_text(token, PREV_EDITIONS_PATH)
+    if not txt:
+        return ""
+    try:
+        items = json.loads(txt)
+    except Exception:
+        return ""
+    parsed = []
+    for it in items:
+        try:
+            ts = datetime.fromisoformat(it["ts"])
+            parsed.append((ts, _entry_kind(it, ts), it["text"]))
+        except Exception:
+            continue
+    parsed.sort(key=lambda x: x[0])
+    last = None
+    for ts, k, t in reversed(parsed):
+        if k in ("midnight", "extended") and 0 < (now_il - ts).total_seconds() <= 60 * 3600:
+            last = ts
+            break
+    if last is None:
+        return ""
+    out = [f"[מהדורה של {ts:%H:%M}] {t}" for ts, k, t in parsed
+           if k == "regular" and last < ts < now_il]
+    return "\n\n".join(out)[-12000:]
+
+
 def _norm_words(s):
     out = set()
     for w in re.findall(r'[\u05d0-\u05ea0-9]{3,}', s):
@@ -3160,7 +3192,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 54")
+    print("news.py version: 56")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
@@ -3378,6 +3410,7 @@ def upgraded_main(g):
                         + "\n---\n".join(_plain(i) for i in raw_items))
 
         prev_ctx = ""
+        since_ctx = ""
         prev_mode = "regular"
         roster_now = {}
         if str(folder) == "1":
@@ -3395,6 +3428,9 @@ def upgraded_main(g):
                 else:
                     prev_mode = "regular"
                 prev_ctx = load_prev_editions(os.environ.get("YEMOT_TOKEN", ""), now_il, prev_mode)
+                if prev_mode in ("extended", "midnight"):
+                    since_ctx = load_since_editions(os.environ.get("YEMOT_TOKEN", ""), now_il)
+                    print(f"Editions since the previous extended: {len(since_ctx)} chars")
                 print(f"Previous editions context ({prev_mode}): {len(prev_ctx)} chars")
                 raw_text = tag_repeated(raw_text, prev_ctx, {
                     "regular": "כבר דווח במהדורה קודמת",
@@ -3415,7 +3451,7 @@ def upgraded_main(g):
                     holiday=(g["holiday_info"](now_il) if str(folder) == "1" else None),
                     lead_hint=((tz_alert or {}).get("topic", "") + " - " + (tz_alert or {}).get("reason", "")
                                if (str(folder) == "1" and tz_alert) else ""),
-                    previous_editions=prev_ctx, prev_mode=prev_mode,
+                    previous_editions=prev_ctx, prev_mode=prev_mode, since_editions=since_ctx,
                     roster=(roster_now if str(folder) == "1" else None),
                     hebrew_date=(hebrew_date_str(now_il) if (str(folder) in ("5", "6") and 6 <= now_il.hour <= 9) or (str(folder) == "1" and now_il.hour == 7 and not first_after_shabbat) else ""))
         except Exception as e:
