@@ -1881,7 +1881,17 @@ EXTRA_SOURCES = {
           gnews("אגודת ישראל when:1d"), gnews('מפלגת ש"ס when:1d'),
           gnews("מועצת גדולי התורה when:1d"), gnews("ועדות הכנסת חרדים when:1d"),
           gnews("בני ישיבות מעצר when:1d"), gnews("המגזר החרדי ממשלה when:1d"),
-          gnews("הנהגה חרדית when:1d")],
+          gnews("הנהגה חרדית when:1d"),
+          # v53: צרכנות, כלכלת המשפחה, אסונות בעולם ונושאי המגזר
+          gnews("התייקרות מחירים ינואר when:1d"), gnews("ארנונה העלאה when:1d"),
+          gnews("חוק ההסדרים when:1d"), gnews("מס רכישה דירה when:1d"),
+          gnews("קרנות השתלמות when:1d"), gnews("יוקר המחיה when:1d"),
+          gnews("מנכ\"ל התפטר when:1d"), gnews("רשות המסים when:1d"),
+          gnews("מפולת הרוגים when:1d"), gnews("אסון תאונת אוטובוס בחו\"ל when:1d"),
+          gnews("רעידת אדמה when:1d"), gnews("שיטפונות בעולם הרוגים when:1d"),
+          gnews("ועדת החוץ והביטחון when:1d"), gnews("בני ברק when:1d"),
+          gnews("הרבנות הראשית when:1d"), gnews("בני ישיבות when:1d"),
+          gnews("חולים חנוכה משרד הבריאות when:1d"), gnews("חינוך חרדי תקציב when:1d")],
     # v51: אזהרות רשמיות של השירות המטאורולוגי (גוף ממשלתי), נוספו בסוף רשימת מקורות התחזית
     "5": [IMS_ALERTS_EN],
 }
@@ -1919,7 +1929,8 @@ _SPORT_WORDS = ["כדורגל", "כדורסל", "כדורעף", "כדוריד", 
                 "מאמן הנבחרת", "גביע המדינה", "אליפות אירופה", "אליפות העולם", "יורוליג", "רכיבת אופניים"]
 _ENT_ALWAYS = ["זמרת", "זמרות", "אירוויזיון", "אלבום חדש", "קליפ חדש", "ריאליטי", "האח הגדול", "הישרדות", "מאסטר שף",
                "הכוכב הבא", "הוליווד", "נטפליקס", "פרסי האוסקר", "אוסקר", "גראמי", "פסטיבל סרטים", "שחקנית", "דוגמנית",
-               "סלבס", "סלב", "ידוענים", "ידוען", "רכילות", "להקה", "הופעה של", "קונצרט"]
+               "סלבס", "סלב", "ידוענים", "ידוען", "רכילות", "להקה", "הופעה של", "קונצרט",
+               "קולנוע", "כוכב קולנוע", "כוכבת קולנוע", "במאי קולנוע", "סדרת טלוויזיה", "פרמיירה"]
 _ENT_SINGER = ["זמר", "זמרים", "להיט", "שיר חדש", "מוזיקאי", "ראפר", "די ג'יי"]
 _HAREDI_MUSIC_OK = re.compile(r'חרדי|חסידי|ברסלב|מרדכי בן דוד|אברהם פריד|מוזיקה יהודית')
 _SPORT_RE = re.compile(r'(?<![א-ת])[הובלמכש]{0,2}(?:' + "|".join(re.escape(x) for x in _SPORT_WORDS + _ENT_ALWAYS) + r')(?:ים|ות|ה|ו|ת|ם)?(?![א-ת])')
@@ -1936,6 +1947,27 @@ def is_blocked(entry):
     text = f"{entry.get('title', '')} {entry.get('summary', '')}"
     text = re.sub(r'<[^>]+>', ' ', text)
     return bool(_BLOCK_RE.search(text) or _CAMERA_IN_PRIVATE_RE.search(text) or is_sport_or_entertainment(text))
+
+
+_HYPERLOCAL = re.compile(r'עבודות (?:קרצוף|ריבוד|אספלט|פיתוח)|סגירת רחוב|עבודות תשתית ב(?:רחוב|שכונת)')
+_HYPERLOCAL_OK = re.compile(r'בני ברק|ירושלים|ביתר|בית שמש|אלעד|מודיעין עילית|רמת שלמה|אשדוד|כביש \d|איילון|כביש החוף|רכבת|נתב"ג')
+
+
+_LESSON = re.compile(r'(?:מסר|נשא|מוסר|ימסור|נושא)\s+(?:את\s+)?(?:שיעור|דרשה|שיעורו)|שיעור (?:בעניין|בנושא|כללי)|שיעורו (?:בעניין|בנושא)')
+
+
+def is_plain_lesson(entry):
+    """שלוחה 1: "הרב ... מסר שיעור בעניין ..." בלי אמירה חדשה על ענייני ציבור אינו ידיעה."""
+    text = f"{entry.get('title', '')} {entry.get('summary', '')}"
+    text = re.sub(r'<[^>]+>', ' ', text)
+    return bool(_LESSON.search(text) and not re.search(r'גיוס|ממשלה|בג"ץ|בגץ|כנסת|קריאה|נגד|מתקיף|הוציא|פסק|הכריז|הנחה', text))
+
+
+def is_hyperlocal(entry):
+    """שלוחה 1: עבודות כבישים או שיפוצים עירוניים מקומיים, מחוץ לערים ולצירים שחשובים לקהל."""
+    text = f"{entry.get('title', '')} {entry.get('summary', '')}"
+    text = re.sub(r'<[^>]+>', ' ', text)
+    return bool(_HYPERLOCAL.search(text) and not _HYPERLOCAL_OK.search(text))
 
 
 def is_trusted(entry):
@@ -2108,8 +2140,8 @@ def apply(g):
 
     def run_truth_segment(now_il):
         forced = os.environ.get("TRUTH_FORCE") == "1"
-        # פעם בשבוע: בימי ראשון, מהשעה 14. אם לא הצליח, ינסה שוב בשעות הבאות של אותו יום.
-        if not forced and not (now_il.weekday() == 6 and 14 <= now_il.hour <= 22):
+        # פעמיים בשבוע, באותם ימים של הסקרים וההימורים: יום שני ויום שישי, מחצות. אם לא הצליח, ינסה שוב בשעות הבאות של אותו יום.
+        if not forced and not (now_il.weekday() in (0, 4) and 0 <= now_il.hour <= 22):
             return
         token = os.environ.get("YEMOT_TOKEN", "")
         marker = read_text(token, f"ivr2:/2/truth_{now_il:%Y%m%d}.txt") if token else None
@@ -3128,7 +3160,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 52")
+    print("news.py version: 54")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
@@ -3253,6 +3285,8 @@ def upgraded_main(g):
                     continue
 
                 if is_blocked(item):
+                    continue
+                if str(folder) == "1" and (is_hyperlocal(item) or is_plain_lesson(item)):
                     continue
 
                 # החישוב המקורי נשמר לצורך טביעת האצבע, כדי שההיסטוריה תישאר בתוקף
@@ -3383,7 +3417,7 @@ def upgraded_main(g):
                                if (str(folder) == "1" and tz_alert) else ""),
                     previous_editions=prev_ctx, prev_mode=prev_mode,
                     roster=(roster_now if str(folder) == "1" else None),
-                    hebrew_date=(hebrew_date_str(now_il) if str(folder) in ("5", "6") and 6 <= now_il.hour <= 9 else ""))
+                    hebrew_date=(hebrew_date_str(now_il) if (str(folder) in ("5", "6") and 6 <= now_il.hour <= 9) or (str(folder) == "1" and now_il.hour == 7 and not first_after_shabbat) else ""))
         except Exception as e:
             print(f"AI editing failed for folder {folder}: {e}")
             continue
