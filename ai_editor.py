@@ -298,6 +298,28 @@ EXTENDED_COMPLETE_RULE = """
 """
 
 
+
+V53_QUALITY_RULES = """
+
+כללי דיוק ואיכות (חובה, כל המהדורות):
+(1) נאמנות למקור: כתוב רק מה שכתוב בידיעות. אל תוסיף שם, סיבה, פרט, מספר, כינוי או הקשר שאינם בידיעה. אל תמיר "ללא אישור" ב"ללא ארצות הברית", ואל תהפוך
+    רמיזה או טענה של דובר לעובדה. שמור על חומרת הטענה ועל הייחוס של דובר או גוף (למשל "טען ש...", "לדברי..."). אל תחליש ואל תחמיר.
+(2) עקביות מספרים: מספר או סודר שמופיע בכותרת ובגוף חייב להיות זהה, ותואם את הידיעה.
+(3) ידיעה בלי עובדה: אל תכתוב משפטי מילוי כמו "נמשכים המגעים והלחצים", "המצב נותר מתוח" או "הדיונים נמשכים" בלי עובדה חדשה וממשית. עדכון קצר שאין בו
+    עובדה חדשה וממשית (מי, מה, איפה, מספר או ציטוט), למשל משפט מזג אוויר כללי בלבד, אינו עדכון: החזר NO_NEWS.
+(4) תאריך: אל תזכיר תאריך לועזי (למשל "23 בדצמבר 2026") בשום מקום. אם צריך תאריך, רק התאריך העברי כפי שניתן לך, ובדרך כלל אין צורך.
+(5) מזג אוויר: רק מה שכתוב במפורש בנתוני התחזית שבידיעות. אל תכתוב "סיכוי לגשם" או "מעונן" או "בהיר" אם אין לכך מקור בנתונים. תיאור השמיים והגשם נשמר זהה
+    בכל המהדורה. אם נתוני התחזית סותרים זה את זה, אל תבחר בעצמך: כתוב רק את מה שמוסכם.
+(6) לא מתאים לקו: בידור וקולנוע וטלוויזיה, פטירת אישי תרבות וקולנוע חילוניים, ועבודות כבישים או שיפוצים עירוניים מקומיים (למשל קרצוף כביש ברחוב בעיר) ללא
+    השפעה רחבה. ידיעות כאלה אינן נכללות.
+(7) שיעורי רבנים: ידיעה שכולה "הרב פלוני מסר שיעור בעניין כך וכך" בלי אמירה או החלטה חדשה בענייני הציבור (גיוס, ממשלה, קריאה, הנחיה, פסק) אינה מעניינת: אל תכלול אותה.
+(8) קטגוריות: כדי שהקטגוריות לא יישמעו מקוטעות, קטגוריה שיש בה ידיעה אחת בלבד ושאינה חשובה במיוחד, ובמיוחד "בתחבורה", "בטכנולוגיה" ו"בחינוך", מוזגת
+    לסוף "חדשות כלליות" (תנועה שוטפת ממילא בשלוחה 6). "בתחבורה" נפתחת רק מהסוג של שתי ידיעות ומעלה או כשיש אירוע תחבורתי גדול. "כלכלה ונדל"ן" נשארת
+    קטגוריה אחת, וידיעות צרכנות (מחירים, ארנונה, חשמל, מסים) פותחות אותה.
+(9) חדשות צרכנות וכלכלת המשפחה (התייקרויות, מחירים, ארנונה, חשמל, מים, מס, חוק ההסדרים, מס רכישה, קרנות השתלמות) הן חשובות לציבור: כלול אותן בקטגוריית הכלכלה.
+"""
+
+
 EVENING_FORECAST_RULE = """
 
 תחזית במהדורת 19:00: אל תפתח ב"היום" ואל תאמר טמפרטורת מקסימום ומינימום של היום, כי היום כבר מאחורינו.
@@ -345,6 +367,8 @@ def check_facts(client, news_text, draft, folder):
         "אם בטיוטה יש חלק כותרות ואחריו \"ועכשיו בהרחבה\", בדוק שהידיעה הראשונה בגוף היא הידיעה הראשונה בכותרות ושסדר הגוף זהה לסדר הכותרות. "
         "אם לא, העבר את הידיעה (עם כל מה שקשור אליה) לפתיחת הגוף, ושמור שלכל קטגוריה יש שורת שם משלה, כולל הקטגוריה הראשונה בגוף. "
         "ידיעה שאין לה הרחבה בגוף: מחק את הכותרת שלה. "
+        "מחק משפט מילוי שאין בו עובדה (כמו \"נמשכים המגעים והלחצים\"). בדוק שמספר או סודר זהה בכותרת ובגוף ותואם את המקור. "
+        "ודא שטענה או רמיזה של דובר לא הפכה לעובדה, ושחומרת הטענה לא הוחלשה. אל תשאיר תאריך לועזי; מזג אוויר רק אם הוא כתוב במקור. "
         "בדוק שכל כותרת תואמת במדויק את העובדות בידיעה המפורטת שלה (מי עשה, למי, נגד מי, כמה). כותרת שמסלפת, תקן אותה לפי הגוף. "
         "בדוק גם שידיעה מקטגוריה אחרת אינה מופיעה תחת \"בעולם התורה\" או \"בקהילה\" כשאין לה קשר לתורה או לחרדים: העבר אותה ל\"חדשות כלליות\". "
         "החזר רק את הטקסט המתוקן, בלי הערות ובלי סימני עיצוב."
@@ -754,6 +778,178 @@ def _words(s):
     return set(w for w in re.findall(r'[\u05d0-\u05ea0-9]{3,}', s))
 
 
+_MONTHS_G = "ינואר|פברואר|מרץ|מרס|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר"
+_GREG_HDR = re.compile(r'(כותרות[^.\n]{0,25}?),?\s*\d{1,2}\s+ב(?:' + _MONTHS_G + r')(?:\s+20\d\d)?')
+
+
+def strip_gregorian_date(text):
+    """הפתיח לא אומר תאריך לועזי: מסיר אותו אם נכנס לשורת הכותרות."""
+    head, tail = text[:300], text[300:]
+    new = _GREG_HDR.sub(r'\1', head)
+    if new != head:
+        print("Removed Gregorian date from the headlines line.")
+    return new + tail
+
+
+def _bigrams(s):
+    toks = []
+    for w in re.findall(r'[\u05d0-\u05ea0-9]{2,}', s):
+        if len(w) > 4 and w[0] in "הובלמכש":
+            w = w[1:]
+        toks.append(w)
+    return toks, set(zip(toks, toks[1:]))
+
+
+def drop_repeated_vs_previous(text, previous_editions):
+    """מהדורה רגילה או עדכון קצר: מסיר פסקה שחוזרת כמעט במלואה על מה שכבר נאמר במהדורות הקודמות (ללא התפתחות).
+    אם נמחק כל התוכן - מחזיר NO_NEWS."""
+    if not previous_editions or not text.strip():
+        return text
+    ptoks, pbi = _bigrams(previous_editions)
+    pset = set(ptoks)
+    m = re.search(r'ועכשיו בהרחבה\s*[.:]?\s*', text)
+    start = m.end() if m else 0
+    head, body = text[:start], text[start:]
+    lines = body.split("\n")
+    kept, dropped, dropped_txt = [], 0, []
+    hdr = re.compile(r'^\s*[*#>\-\s]*(' + _CAT_NAMES + r')\s*[.:]?\s*$')
+    for ln in lines:
+        words, bi = _bigrams(ln)
+        if len(words) >= 10 and not hdr.match(ln) and not re.search(r'בהמשך|עדכון נוסף|התפתחות|לראשונה|חדש', ln[:60]):
+            cont = sum(1 for w in set(words) if w in pset) / max(1, len(set(words)))
+            bcont = (len(bi & pbi) / len(bi)) if bi else 0
+            if cont >= 0.85 and bcont >= 0.55:
+                dropped += 1
+                dropped_txt.append(ln)
+                continue
+        kept.append(ln)
+    if not dropped:
+        return text
+    if m and head:
+        # הכותרות: מסיר משפט כותרת שהגוף שלו נמחק
+        parts = re.split(r'(?<=[.!?])\s+', head)
+        dw = [set(_bigrams(t)[0]) for t in dropped_txt]
+        keep_h = []
+        for p in parts:
+            pw = set(_bigrams(p)[0])
+            if len(pw) >= 4 and any(len(pw & d) / len(pw) >= 0.6 for d in dw):
+                continue
+            keep_h.append(p)
+        head = " ".join(keep_h) + "\n"
+    new_body = "\n".join(kept)
+    content = [ln for ln in kept if len(_bigrams(ln)[0]) >= 6 and not hdr.match(ln)]
+    print(f"Dropped {dropped} paragraph(s) repeating previous editions without development.")
+    if not content:
+        print("Nothing new left after repeat removal: no edition.")
+        return "NO_NEWS"
+    return head + new_body
+
+
+_CANON = [(r'פוליטיקה', 'pol'), (r'ביטחון|בטחון', 'sec'), (r'חדשות החוץ', 'for'), (r'חדשות כלליות', 'gen'),
+          (r'כלכלה', 'eco'), (r'עולם התורה', 'torah'), (r'משפט', 'law'), (r'בריאות', 'health'), (r'חינוך', 'edu'),
+          (r'טכנולוגיה', 'tech'), (r'קהילה', 'comm'), (r'תחבורה', 'traffic'), (r'חברה', 'soc')]
+
+
+def _canon(name):
+    for rx, k in _CANON:
+        if re.search(rx, name):
+            return k
+    return None
+
+
+def complete_extended(client, news_text, draft, folder, previous_editions=""):
+    """מהדורה מורחבת: בדיקת השלמה. משווה את הידיעות הגולמיות לטיוטה ומוסיף ידיעות עם עובדה ממשית שחסרות."""
+    from google.genai import types
+    import json as _json
+    if not draft or "NO_NEWS" in draft:
+        return draft
+    system = (
+        "אתה בודק השלמה של מהדורת רדיו מורחבת. קיבלת ידיעות מקור וטיוטת מהדורה. מצא ידיעות מקור שיש בהן עובדה ממשית "
+        "(מי, מה, איפה, מספר או ציטוט) ושהאירוע שלהן אינו מופיע בטיוטה בכלל. אל תחזיר ידיעה שאותו אירוע כבר נאמר בטיוטה, גם בניסוח אחר. "
+        "אל תחזיר ידיעה שמסומנת \"כבר דווח\" אלא אם יש בה עובדה חדשה. אל תחזיר ספורט, בידור, קולנוע, פטירת אישי תרבות חילונית, תחזית מזג אוויר, "
+        "עבודות כבישים עירוניות מקומיות, ידיעות בלי עובדה, ותוכן שאינו מתאים לציבור חרדי. "
+        "לכל ידיעה כזו כתוב נוסח הקראה של משפט עד שלושה בעברית תקנית, רק מה שכתוב במקור, בלי תאריך לועזי ובלי להוסיף פרטים. "
+        "מקסימום 10 ידיעות, לפי חשיבות. אם אין חסר, החזר רשימה ריקה. "
+        "החזר JSON בלבד: מערך של אובייקטים עם השדות category (אחד מ: פוליטיקה, ביטחון, חדשות החוץ, חדשות כלליות, כלכלה ונדל\"ן, "
+        "בעולם התורה והחרדים, במשפט, בבריאות, בחינוך, בטכנולוגיה, בקהילה, בתחבורה) ו-text."
+    )
+    for attempt in (1, 2):
+        try:
+            resp = client.models.generate_content(
+                model=FACT_MODEL,
+                config=types.GenerateContentConfig(system_instruction=system, temperature=0.0,
+                                                   response_mime_type="application/json"),
+                contents=f"ידיעות המקור:\n{news_text}\n\nהטיוטה:\n{draft}",
+            )
+            raw = (resp.text or "").strip()
+            data = _json.loads(raw)
+            if not isinstance(data, list):
+                data = []
+            break
+        except Exception as e:
+            print(f"Completeness check failed (attempt {attempt}): {e}")
+            data = None
+            if attempt == 1:
+                time.sleep(6)
+    if not data:
+        print("Completeness check: nothing to add." if data == [] else "WARNING: completeness check not done.")
+        return draft
+    adds = []
+    for d in data[:10]:
+        if not isinstance(d, dict):
+            continue
+        t = re.sub(r'\s+', ' ', str(d.get("text", ""))).strip()
+        if len(t) < 25:
+            continue
+        probe_w = set(_bigrams(t)[0])
+        dw = set(_bigrams(draft)[0])
+        if probe_w and len(probe_w & dw) / len(probe_w) >= 0.8:
+            continue    # כבר בטיוטה
+        adds.append((_canon(str(d.get("category", ""))) or "gen", t))
+    if not adds:
+        return draft
+    m = re.search(r'ועכשיו בהרחבה\s*[.:]?\s*', draft)
+    start = m.end() if m else 0
+    head, body = draft[:start], draft[start:]
+    lines = body.split("\n")
+    hdr = re.compile(r'^\s*[*#>\-\s]*(' + _CAT_NAMES + r')\s*[.:]?\s*$')
+    idx = [i for i, ln in enumerate(lines) if hdr.match(ln)]
+    wx = next((i for i, ln in enumerate(lines) if re.match(r'^\s*[*#>\-\s]*תחזית', ln)), None)
+    secs = []
+    pre = lines[:idx[0]] if idx else []
+    for n, i in enumerate(idx):
+        end = idx[n + 1] if n + 1 < len(idx) else len(lines)
+        if wx is not None and i < wx < end:
+            end = wx
+        secs.append({"canon": _canon(hdr.match(lines[i]).group(1)), "lines": lines[i:end]})
+    tail = lines[wx:] if wx is not None else []
+    if not idx:
+        pre = lines if wx is None else lines[:wx]
+    added = 0
+    extra_gen = []
+    for canon, t in adds:
+        tgt = next((s for s in secs if s["canon"] == canon), None) or next((s for s in secs if s["canon"] == "gen"), None)
+        if tgt is None:
+            extra_gen.append(t)
+        else:
+            while tgt["lines"] and not tgt["lines"][-1].strip():
+                tgt["lines"].pop()
+            tgt["lines"] += [t, ""]
+        added += 1
+    out = list(pre)
+    for s in secs:
+        out.extend(s["lines"])
+        if s["lines"] and s["lines"][-1].strip():
+            out.append("")
+    if extra_gen:
+        while out and not out[-1].strip():
+            out.pop()
+        out += ["", "חדשות כלליות."] + [x + "\n" for x in extra_gen]
+    out.extend(tail)
+    print(f"Completeness check added {added} missing item(s).")
+    return head + "\n".join(out)
+
+
 def drop_repeated_sentences(text):
     """מסיר משפט שחוזר כמעט במלואו בתוך שלושת המשפטים הסמוכים (כותרת ואחריה אותו תוכן), בגוף המהדורה בלבד.
     נשאר המשפט הארוך יותר."""
@@ -915,7 +1111,7 @@ def strip_inline_categories(text):
     return new
 
 
-_WX_SENT = re.compile(r'תחזית|מזג האוויר|מזג אוויר|טמפרטורות|טמפרטורה|מעלות|ירידה בטמפרטורות|עלייה בטמפרטורות')
+_WX_SENT = re.compile(r'מעונן חלקית|שמיים בהירים|שמים בהירים|יהיה מעונן|יהיה בהיר|תחזית|מזג האוויר|מזג אוויר|טמפרטורות|טמפרטורה|מעלות|ירידה בטמפרטורות|עלייה בטמפרטורות')
 _WX_WARN = re.compile(r'שיטפון|שיטפונות|הצפות|הצפה|סערה|סופה|סופת|שלג|אזהרה|התרעה|גל חום|שרב|סוער|ברד')
 
 
@@ -977,7 +1173,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
                       roster=None, hebrew_date="", prev_mode="regular"):
-    print("ai_editor.py version: 52")
+    print("ai_editor.py version: 54")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -1021,6 +1217,8 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                         f"אתם מאזינים למהדורה מורחבת, "
                         f"{edition_time_str} בחדשות המידע."
                     )
+                    if current_hour == 7 and hebrew_date and not first_after_shabbat:
+                        intro_text = f"{hebrew_date}. " + intro_text
                 elif current_hour is not None and current_hour in HOURS_HEBREW:
                     intro_text = f"אתם מאזינים ל{edition_time_str} בחדשות המידע."
                 else:
@@ -1318,6 +1516,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
         if folder_num == "1":
             system_prompt += COUNT_RULE
             system_prompt += CATEGORY_PLACEMENT_RULE
+            system_prompt += V53_QUALITY_RULES
             if (current_hour in (0, 7, 14, 19) or first_after_shabbat) and not (items_count <= 3):
                 system_prompt += EXTENDED_COMPLETE_RULE
             if current_hour == 19 and not first_after_shabbat:
@@ -1446,6 +1645,11 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                 raw_output = check_facts(client, news_text, raw_output, folder)
                 if "NO_NEWS" in raw_output:
                     return ""
+                if folder_num == "1" and actual_count > 3 and (current_hour in (0, 7, 14, 19) or first_after_shabbat):
+                    try:
+                        raw_output = complete_extended(client, news_text, raw_output, folder, previous_editions)
+                    except Exception as e:
+                        print(f"Completeness step skipped: {e}")
 
                 if folder_num == "1":
                     if not with_headlines:
@@ -1459,6 +1663,12 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     raw_output = fix_category_fit(raw_output)
                     raw_output = refile_misplaced_items(raw_output)
                     raw_output = drop_repeated_sentences(raw_output)
+                    raw_output = strip_gregorian_date(raw_output)
+                    if not (current_hour in (0, 7, 14, 19) or first_after_shabbat):
+                        raw_output = drop_repeated_vs_previous(raw_output, previous_editions)
+                        if "NO_NEWS" in raw_output:
+                            print("Gemini output only repeated earlier editions: no edition.")
+                            return ""
                     raw_output = remove_extra_label(strip_first_category_name(raw_output))
                     raw_output = drop_unfit_support(raw_output)
                     raw_output = drop_weather_headline(raw_output)
