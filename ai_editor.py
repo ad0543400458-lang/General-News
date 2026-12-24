@@ -324,6 +324,9 @@ V53_QUALITY_RULES = """
 (12) אל תמסור נתונים על נשים בשירות הצבאי (מספר נשות צוות אוויר, בוגרות קורס, שילוב נשים). הזכר את הטקס או את דברי הדובר בלבד.
 (13) בידיעות בריאות אל תזכיר הריון או נשים הרות. כתוב "מאחז" ולא "מאחז בלתי חוקי", וניסוח ניטרלי כמו "פינוי מאחז". אל תוסיף "לשעבר" לתפקיד נוכחי.
 (14) בתחזית תיאור שמיים אחד בלבד לכל מקטע, בלי חזרה כמו "מעונן חלקית עם שמיים מעוננים חלקית".
+(15) אל תזכיר חג המולד, כריסמס או כל חג של דת אחרת, גם אם הם מופיעים בידיעה. אם הם חלק מהסבר (למשל "הפסקת אש לתקופת חג המולד"), כתוב רק את העובדה עצמה: "הפסקת אש בת 48 שעות".
+(16) ידיעות בעלות ערך נמוך שאין להן מקום במהדורה: תאונה עם פצועים קל בלבד, אדם שנמצא בביתו, טקס חלוקת תעודות או פרסים, מוצר או המצאה שנשמעים כפרסומת. דלג עליהן.
+(17) עדכון קצר: אם אותו אירוע כבר נאמר במהדורה קודמת בלי עובדה חדשה (מספר, שם, התפתחות), דלג עליו גם אם הניסוח במקור שונה.
 (9) חדשות צרכנות וכלכלת המשפחה (התייקרויות, מחירים, ארנונה, חשמל, מים, מס, חוק ההסדרים, מס רכישה, קרנות השתלמות) הן חשובות לציבור: כלול אותן בקטגוריית הכלכלה.
 """
 
@@ -1096,8 +1099,111 @@ def clean_v56(text):
                  ("מאחז לא חוקי", "מאחז")):
         new = new.replace(a, b)
     new = _WX_DUP_RX.sub(r'\1', new)
+    new = neutralize_holiday_names(new)
     if new != text:
         print("v56 cleanup applied (pregnancy / women-in-army / terminology / weather duplicate).")
+    return new
+
+
+_XMAS_RX = re.compile(r'\s*(?:לתקופת |בתקופת |לקראת |בערב |ערב |במהלך |בזמן |ל|ב)?חג המולד(?: הנוצרי)?|\s*(?:הכריסמס|כריסמס|קריסמס)')
+
+
+def neutralize_holiday_names(text):
+    """הסרת אזכור חג המולד מהמהדורה (הקו אינו מזכיר חגי דתות אחרות)."""
+    new = _XMAS_RX.sub("", text)
+    new = re.sub(r'\s+([,.])', r'\1', new)
+    if new != text:
+        print("Removed a non-Jewish holiday name.")
+    return new
+
+
+def _cw(s):
+    return {w for w in _bigrams(s)[0] if len(w) >= 4}
+
+
+def drop_similar_sentences_vs_previous(text, previous_editions):
+    """עדכון קצר או מהדורה רגילה: משפט שמנוסח אחרת אבל חוזר על משפט קודם (רוב המילים המשמעותיות זהות ואין בו מספר חדש) נמחק.
+    אם לא נשאר תוכן, מחזיר NO_NEWS."""
+    if not previous_editions or not text.strip():
+        return text
+    prev_sents = [s for s in re.split(r'(?<=[.!?])\s+|\n', previous_editions) if len(_cw(s)) >= 8]
+    prev_cw = [(_cw(s), set(re.findall(r'\d+', s))) for s in prev_sents]
+    m = re.search(r'ועכשיו בהרחבה\s*[.:]?\s*', text)
+    start = m.end() if m else 0
+    head, body = text[:start], text[start:]
+    out_lines, nd, content_left = [], 0, 0
+    for ln in body.split("\n"):
+        sents = [s for s in re.split(r'(?<=[.!?])\s+', ln.strip()) if s]
+        kept = []
+        for sn in sents:
+            cw = _cw(sn)
+            nums = set(re.findall(r'\d+', sn))
+            rep = False
+            if len(cw) >= 10 and not re.search(r'בהמשך|עדכון נוסף|התפתחות|לראשונה', sn[:50]):
+                for pc, pn in prev_cw:
+                    sh = len(cw & pc)
+                    if sh >= 8 and sh / min(len(cw), len(pc)) >= 0.5 and not (nums - pn):
+                        rep = True
+                        break
+            if rep:
+                nd += 1
+                continue
+            kept.append(sn)
+        if sents and not kept:
+            continue
+        txt = " ".join(kept) if sents else ln
+        out_lines.append(txt)
+        if len(_cw(txt)) >= 6:
+            content_left += 1
+    if not nd:
+        return text
+    print(f"Dropped {nd} reworded sentence(s) repeating previous editions.")
+    if not content_left:
+        print("Nothing new left after similar-repeat removal: no edition.")
+        return "NO_NEWS"
+    return head + "\n".join(out_lines)
+
+
+_FOLD_CATS = ("traffic", "tech", "edu")
+
+
+def fold_single_item_categories(text):
+    """קטגוריות תחבורה, טכנולוגיה וחינוך עם ידיעה אחת בלבד: הידיעה עוברת ל'חדשות כלליות' והכותרת נמחקת."""
+    hdr = re.compile(r'^\s*[*#>\-\s]*(' + _CAT_NAMES + r')\s*[.:]?\s*$')
+    lines = text.split("\n")
+    # קבוצות: (אינדקס כותרת, קטגוריה, [אינדקסים של שורות תוכן])
+    secs = []
+    cur = None
+    for i, ln in enumerate(lines):
+        mh = hdr.match(ln)
+        if mh:
+            cur = [i, _canon(mh.group(1)), []]
+            secs.append(cur)
+        elif cur is not None and ln.strip():
+            if re.search(r'עד כאן', ln):
+                cur = None
+            else:
+                cur[2].append(i)
+    gen = next((s for s in secs if s[1] == "gen" and s[2]), None)
+    to_fold = [s for s in secs if s[1] in _FOLD_CATS and len(s[2]) == 1]
+    if not to_fold:
+        return text
+    remove, moved = set(), []
+    for s in to_fold:
+        remove.add(s[0])
+        if gen is not None:
+            moved.append((lines[s[2][0]], s[2][0]))
+            remove.add(s[2][0])
+        else:
+            lines[s[0]] = "חדשות כלליות."
+            remove.discard(s[0])
+            gen = s
+            gen[1] = "gen"
+    if gen is not None and moved:
+        last = gen[2][-1]
+        lines[last] = lines[last] + "\n" + "\n".join(m[0] for m in moved)
+    new = "\n".join(l for i, l in enumerate(lines) if i not in remove)
+    print(f"Folded {len(to_fold)} single-item section(s) into general news.")
     return new
 
 
@@ -1331,7 +1437,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
                       roster=None, hebrew_date="", prev_mode="regular", since_editions=""):
-    print("ai_editor.py version: 56")
+    print("ai_editor.py version: 57")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -1821,6 +1927,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     raw_output = fix_category_fit(raw_output)
                     raw_output = refile_misplaced_items(raw_output)
                     raw_output = refile_politics_from_community(raw_output)
+                    raw_output = fold_single_item_categories(raw_output)
                     raw_output = drop_repeated_sentences(raw_output)
                     raw_output = drop_cross_category_dupes(raw_output)
                     raw_output = strip_gregorian_date(raw_output)
@@ -1828,6 +1935,8 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                         raw_output = drop_repeated_vs_previous(raw_output, previous_editions)
                         if "NO_NEWS" not in raw_output:
                             raw_output = drop_repeated_sentences_vs_previous(raw_output, previous_editions)
+                        if "NO_NEWS" not in raw_output:
+                            raw_output = drop_similar_sentences_vs_previous(raw_output, previous_editions)
                         if "NO_NEWS" in raw_output:
                             print("Gemini output only repeated earlier editions: no edition.")
                             return ""
