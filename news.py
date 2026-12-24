@@ -18,16 +18,17 @@ import time
 async def create_tts(text, output_file):
     # ניתן לשנות את הקצב (למשל "+10%" להאצה קלה, "+15%" להאצה משמעותית יותר, או "-10%" להאטה)
     last_error = None
-    for attempt in range(1, 4):
+    waits = [5, 15, 30, 60]
+    for attempt in range(1, 6):
         try:
             communicate = edge_tts.Communicate(text, "he-IL-AvriNeural", rate="+12%")
             await communicate.save(output_file)
             return
         except Exception as e:
             last_error = e
-            print(f"TTS attempt {attempt}/3 failed: {e}")
-            if attempt < 3:
-                await asyncio.sleep(5 * attempt)
+            print(f"TTS attempt {attempt}/5 failed: {str(e)[:160]}")
+            if attempt < 5:
+                await asyncio.sleep(waits[attempt - 1])
     raise last_error
 
 # ===========================
@@ -1963,6 +1964,27 @@ def is_plain_lesson(entry):
     return bool(_LESSON.search(text) and not re.search(r'גיוס|ממשלה|בג"ץ|בגץ|כנסת|קריאה|נגד|מתקיף|הוציא|פסק|הכריז|הנחה', text))
 
 
+_PROMO = re.compile(r'המצאה (?:ישראלית )?חדשה|(?:חוסך|חוסכת|תחסוך|לחסוך|חיסכון של) עד (?:אלפי|מאות)? ?שקלים|תוכן שיווקי|בשיתוף עם המפרסם|בחסות')
+_MINOR_INJ = re.compile(r'נפצע(?:ו)? קל|פצוע(?:ים)? קל|נפגע(?:ו)? קל|פגיעה קלה')
+_MINOR_OK = re.compile(r'פיגוע|ירי|דקירה|דקירות|טיל|רקטה|מחבל|חשוד|שוטר|שוטרת|לוחם|חייל|הרוג|נהרג|נהרגו|קשה|אנוש|בינוני|ילד|ילדה|ילדים|תינוק|תלמיד|אוטובוס|רכבת|שריפה|פיצוץ')
+_HOME_FOUND = re.compile(r'נמצא(?:ה)? (?:ללא רוח חיים|ללא סימני חיים|מחוסר הכרה) (?:בביתו|בביתה|בדירתו|בדירתה)')
+_HOME_OK = re.compile(r'רצח|דקירה|ירי|פלילי|פיגוע|שריפה|גז|התאבד|חשד')
+_CEREMONY = re.compile(r'חילק(?:ו)? תעודות|תעודות הצטיינות|חילוק תעודות')
+
+
+def is_low_value(entry):
+    """שלוחה 1: פרסומת מחופשת לידיעה, תאונה קלה בלי נפגעים קשים, אדם שנמצא בביתו, או טקס חלוקת תעודות."""
+    text = f"{entry.get('title', '')} {entry.get('summary', '')}"
+    text = re.sub(r'<[^>]+>', ' ', text)
+    if _PROMO.search(text) or _CEREMONY.search(text):
+        return True
+    if _MINOR_INJ.search(text) and not _MINOR_OK.search(text):
+        return True
+    if _HOME_FOUND.search(text) and not _HOME_OK.search(text):
+        return True
+    return False
+
+
 def is_hyperlocal(entry):
     """שלוחה 1: עבודות כבישים או שיפוצים עירוניים מקומיים, מחוץ לערים ולצירים שחשובים לקהל."""
     text = f"{entry.get('title', '')} {entry.get('summary', '')}"
@@ -2529,7 +2551,7 @@ def next_edition_number(token, folder):
     got_listing = False
     try:
         res = requests.post(YEMOT_API + "GetIVR2Dir",
-                            data={"token": token, "path": f"ivr2:/{folder}/"}, timeout=30).json()
+                            data={"token": token, "path": f"ivr2:/{folder}/"}, timeout=15).json()
         files = res.get("files", []) if isinstance(res, dict) else []
         for file in files:
             found = re.findall(r"\d+", file.get("name", ""))
@@ -2770,7 +2792,28 @@ ROSTER_TITLES_NEWS = ["ראש הממשלה", "שר הביטחון", "שר החו
                       "שר הפנים", "השר לביטחון לאומי", "השר לביטחון פנים", "יושב ראש הכנסת", "שרת התחבורה", "שר התחבורה"]
 _ROSTER_STOP = set("""אמר אמרה מסר מסרה הודיע הודיעה ציין ציינה הגיב הגיבה הורה הורתה פנה פנתה נפגש נפגשה קבע קבעה אישר אישרה החליט החליטה
 הבהיר הבהירה טען טענה תקף תקפה הדגיש הדגישה בירך בירכה יוביל יוביל יעביר הוסיף הוסיפה כתב כתבה ביקש ביקשה שוחח שוחחה לשעבר היוצא היוצאת
-הנכנס הנכנסת הצהיר הצהירה הזהיר הזהירה דרש דרשה קרא קראה יגיע יגיעו צפוי צפויה עם על את של כי אם גם אך לא""".split())
+הנכנס הנכנסת הצהיר הצהירה הזהיר הזהירה דרש דרשה קרא קראה יגיע יגיעו צפוי צפויה עם על את של כי אם גם אך לא
+בממשלה בממשלת הממשלה הקודמת הקודם הרפורמים להיערך לתקיפה קורא קורא לדחות לדחות שהוא שהיא אדריכל הצרפתי הבריטי האמריקאי הרוסי
+האיראני הסעודי התורכי המצרי הגרמני בקואליציה בכנסת בישראל באיראן בלבנון בסוריה ברפורמה בתקציב מול ליד אחרי לפני בעקבות לקראת
+נגד בעד כדי אבל או בין עד מאז כמו""".split())
+_ROSTER_ALLOW = {"הרצי", "הלוי"}
+
+
+def _roster_name_ok(name):
+    """שם תקין לבעל תפקיד: שתי מילים, בלי מילות קישור, פעלים, הטיות של 'ה' + גנטיליק, ובלי תחילית 'בממשל'."""
+    parts = name.split()
+    if len(parts) != 2:
+        return False
+    for w in parts:
+        if w in _ROSTER_STOP:
+            return False
+        if w in _ROSTER_ALLOW:
+            continue
+        if re.match(r"^ה[\u05d0-\u05ea]{2,}י$", w):
+            return False
+        if re.match(r"^(?:בממשל|להי|לה[\u05d0-\u05ea]{3,}|לת[\u05d0-\u05ea]{3,}ה$)", w):
+            return False
+    return True
 
 
 def build_roster(token, raw_text):
@@ -2790,11 +2833,14 @@ def build_roster(token, raw_text):
             if w1 in _ROSTER_STOP or w2 in _ROSTER_STOP:
                 continue
             name = f"{w1} {w2}"
+            if not _roster_name_ok(name):
+                continue
             counts[name] = counts.get(name, 0) + 1
         if counts:
             best, c = max(counts.items(), key=lambda kv: kv[1])
             if c >= 2 or (c >= 1 and title not in stored):
                 found[title] = best
+    stored = {k: v for k, v in stored.items() if isinstance(v, str) and _roster_name_ok(v)}
     roster = dict(stored)
     roster.update(found)
     if token and roster != stored:
@@ -2990,7 +3036,7 @@ def tag_repeated(raw_text, prev_ctx, tag_text="כבר דווח במהדורה ק
     return "\n---\n".join(chunks)
 
 
-def save_prev_edition(token, now_il, edition, kind="regular"):
+def save_prev_edition(token, now_il, edition, kind="regular", eh=None):
     if not token or not edition:
         return
     items = []
@@ -3001,7 +3047,8 @@ def save_prev_edition(token, now_il, edition, kind="regular"):
         except Exception:
             items = []
     body = re.sub(r"\s+", " ", edition).strip()[:4500]
-    items.append({"ts": now_il.isoformat(), "kind": kind, "text": body})
+    items.append({"ts": now_il.isoformat(), "kind": kind, "text": body,
+                  "eh": (now_il.hour if eh is None else eh)})
     # שומרים: 6 מהדורות רגילות אחרונות, 3 מורחבות ושתי מהדורות חצות
     keep = []
     counts = {"regular": 6, "extended": 3, "midnight": 2}
@@ -3192,7 +3239,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 56")
+    print("news.py version: 58")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
@@ -3233,31 +3280,97 @@ def upgraded_main(g):
     def done_path(f):
         return f"ivr2:/{f}/done_marker.txt"
 
-    def is_done(f):
+    def is_done(f, key=None):
         # הסימון נשמר בימות (ולא בקובץ מקומי), כדי שיישמר בין הרצות
-        if state.get(f"done_{f}") == hour_key:
+        key = key or hour_key
+        if state.get(f"done_{f}") == key:
             return True
         if not yemot_token:
             return False
         txt = yemot_download_text(yemot_token, done_path(f))
-        return bool(txt) and txt.strip() == hour_key
+        return bool(txt) and txt.strip() == key
 
-    def mark_done(f):
-        state[f"done_{f}"] = hour_key
+    def mark_done(f, key=None):
+        key = key or hour_key
+        state[f"done_{f}"] = key
         save_state(state)
         if yemot_token:
             try:
-                yemot_upload_bytes(yemot_token, done_path(f), "done_marker.txt", hour_key.encode("utf-8"))
+                yemot_upload_bytes(yemot_token, done_path(f), "done_marker.txt", key.encode("utf-8"))
             except Exception as e:
                 print(f"Done marker save failed for folder {f}: {e}")
 
+    # ---- v57: ריצה שהתעכבה, ומניעת מהדורה כפולה באותה שעה ----
+    FORCE_ED = os.environ.get("FORCE_EDITION") == "1"
+    run_start = time.time()
+    base_prev = (now_il - timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+    key_prev = base_prev.strftime("%Y-%m-%d %H")
+
+    def tlog(msg):
+        print(f"[{int(time.time() - run_start)}s] {msg}")
+
+    def saved_edition_hours():
+        """זוגות (תאריך, שעת מהדורה) של מהדורות שלוחה 1 השמורות. None אם הקריאה נכשלה."""
+        if not yemot_token:
+            return None
+        txt = yemot_download_text(yemot_token, PREV_EDITIONS_PATH)
+        if not txt:
+            return None
+        try:
+            items = json.loads(txt)
+        except Exception:
+            return None
+        out = set()
+        for it in items:
+            try:
+                ts = datetime.fromisoformat(it["ts"])
+                out.add((ts.date().isoformat(), int(it.get("eh", ts.hour))))
+            except Exception:
+                continue
+        return out
+
+    def catchup_for(f):
+        """אם הריצה התחילה בשעה הראשונה שאחרי שעת מהדורה מורחבת (או מהדורת שלוחה 5-8) שלא הושלמה, מחזיר את שעת המהדורה שהוחמצה.
+        בכל ספק (שגיאת קריאה מימות) לא מבצע."""
+        if FORCE_ED or not yemot_token or now_il.minute >= 50:
+            return None
+        h = base_prev.hour
+        allowed_f = [0, 7, 14, 19] if str(f) == "1" else scheduled_hours.get(str(f))
+        if not allowed_f or h not in allowed_f:
+            return None
+        if first_after_shabbat or is_shabbat_time(now_il - timedelta(hours=1)):
+            return None
+        marker = yemot_download_text(yemot_token, done_path(f))
+        if marker is None:
+            return None
+        if marker.strip() == key_prev or state.get(f"done_{f}") == key_prev:
+            return None
+        if str(f) == "1":
+            hrs = saved_edition_hours()
+            if hrs is None or (base_prev.date().isoformat(), h) in hrs:
+                return None
+        return h
+
     for folder, category in g["categories"].items():
         allowed = scheduled_hours.get(str(folder))
-        if allowed is not None and now_il.hour not in allowed:
+        cu_hour = None
+        if now_il.hour not in (allowed or [now_il.hour]) or str(folder) == "1":
+            try:
+                cu_hour = catchup_for(folder)
+            except Exception as e:
+                print(f"Catch-up check failed for folder {folder}: {e}")
+                cu_hour = None
+        if cu_hour is None and allowed is not None and now_il.hour not in allowed:
             print(f"Skipping folder {folder} - not scheduled for hour {now_il.hour}")
             continue
+        eff_hour = cu_hour if cu_hour is not None else now_il.hour
+        eff_key = key_prev if cu_hour is not None else hour_key
+        late_s = (now_il - base_prev).total_seconds() if cu_hour is not None else 0
+        tlog(f"Folder {folder}: start (edition hour {eff_hour})")
         flash_mode = False
-        if is_retry_run and is_done(folder):
+        if cu_hour is not None:
+            print(f"Catch-up: the {cu_hour}:00 edition of folder {folder} was not completed. Producing it now.")
+        elif is_retry_run and is_done(folder):
             if str(folder) == "1":
                 # המהדורה השעתית כבר עלתה: בריצת חצי השעה בודקים רק אם קרה אירוע חריג מאוד
                 flash_mode = True
@@ -3267,6 +3380,9 @@ def upgraded_main(g):
                 continue
         elif is_retry_run:
             print(f"Retry run: folder {folder} was not completed this hour. Trying again.")
+        elif is_done(folder) and not FORCE_ED:
+            print(f"Folder {folder}: this hour's edition was already completed. Skipping (no duplicate).")
+            continue
 
         raw_items, new_fingerprints, seen = [], [], set()
         keywords = category.get("keywords", [])
@@ -3274,7 +3390,7 @@ def upgraded_main(g):
             keywords = TRAFFIC_KEYWORDS
 
         if str(folder) == "1":
-            max_age = extended.get(now_il.hour, 5400 if is_retry_run else 3600)
+            max_age = extended.get(eff_hour, 5400 if is_retry_run else 3600) + late_s
             if first_after_shabbat and state.get("last_edition_ts"):
                 try:
                     last_ts = datetime.fromisoformat(state["last_edition_ts"])
@@ -3289,7 +3405,7 @@ def upgraded_main(g):
             if flash_mode:
                 max_age = 40 * 60   # רק מה שפורסם מאז המהדורה השעתית
         else:
-            max_age = category.get("max_age_seconds", 21600)
+            max_age = category.get("max_age_seconds", 21600) + late_s
 
         for source in category["sources"]:
             try:
@@ -3318,7 +3434,7 @@ def upgraded_main(g):
 
                 if is_blocked(item):
                     continue
-                if str(folder) == "1" and (is_hyperlocal(item) or is_plain_lesson(item)):
+                if str(folder) == "1" and (is_hyperlocal(item) or is_plain_lesson(item) or is_low_value(item)):
                     continue
 
                 # החישוב המקורי נשמר לצורך טביעת האצבע, כדי שההיסטוריה תישאר בתוקף
@@ -3350,7 +3466,7 @@ def upgraded_main(g):
                 fingerprint = hashlib.md5(
                     f"{folder}_{link}_{''.join(words[:8])}".encode("utf-8")).hexdigest()
 
-                is_extended = str(folder) == "1" and now_il.hour in extended and not flash_mode
+                is_extended = str(folder) == "1" and eff_hour in extended and not flash_mode
                 # מהדורה מורחבת רשאית לכלול ידיעות ששודרו קודם (סיכום היום), אבל בכל מקרה היא נרשמת כ"שודרה",
                 # כדי שהמהדורה הרגילה הבאה לא תחזור עליהן.
                 if fingerprint in seen or (not is_extended and fingerprint in old_news_set):
@@ -3370,7 +3486,7 @@ def upgraded_main(g):
         if not raw_items:
             print(f"No new items for folder {folder}")
             if not flash_mode:
-                mark_done(folder)
+                mark_done(folder, eff_key)
             continue
 
         raw_items.sort(key=lambda x: x["time_obj"])
@@ -3383,7 +3499,7 @@ def upgraded_main(g):
             if flash_mode and not tz_alert:
                 print("Half-hour run: no major event. Nothing published.")
                 continue
-            if (now_il.hour in (0, 7, 14, 19) or first_after_shabbat) and not flash_mode:
+            if (eff_hour in (0, 7, 14, 19) or first_after_shabbat) and not flash_mode:
                 w_item = weather_item(now_il)
                 if w_item:
                     raw_items.append(w_item)
@@ -3421,9 +3537,9 @@ def upgraded_main(g):
             try:
                 if flash_mode:
                     prev_mode = "regular"
-                elif now_il.hour == 0:
+                elif eff_hour == 0:
                     prev_mode = "midnight"
-                elif now_il.hour in extended or first_after_shabbat:
+                elif eff_hour in extended or first_after_shabbat:
                     prev_mode = "extended"
                 else:
                     prev_mode = "regular"
@@ -3438,6 +3554,7 @@ def upgraded_main(g):
                     "midnight": "כבר דווח במהדורת חצות הקודמת"}[prev_mode])
             except Exception as e:
                 print(f"Previous editions load failed: {e}")
+        tlog(f"Folder {folder}: collected {len(raw_items)} items")
         try:
             print(f"Processing Folder {folder} ({category['name']}) with AI, {len(raw_items)} items...")
             if flash_mode:
@@ -3445,7 +3562,7 @@ def upgraded_main(g):
                 edition = flash_edition(g, raw_text, tz_alert, prev_ctx, now_il)
             else:
                 edition = g["edit_news_with_ai"](
-                    raw_text, folder, current_hour=now_il.hour, TIMEZONE=TIMEZONE,
+                    raw_text, folder, current_hour=eff_hour, TIMEZONE=TIMEZONE,
                     first_after_shabbat=(first_after_shabbat and str(folder) == "1"),
                     last_before_shabbat=last_before_shabbat,
                     holiday=(g["holiday_info"](now_il) if str(folder) == "1" else None),
@@ -3453,7 +3570,7 @@ def upgraded_main(g):
                                if (str(folder) == "1" and tz_alert) else ""),
                     previous_editions=prev_ctx, prev_mode=prev_mode, since_editions=since_ctx,
                     roster=(roster_now if str(folder) == "1" else None),
-                    hebrew_date=(hebrew_date_str(now_il) if (str(folder) in ("5", "6") and 6 <= now_il.hour <= 9) or (str(folder) == "1" and now_il.hour == 7 and not first_after_shabbat) else ""))
+                    hebrew_date=(hebrew_date_str(now_il) if (str(folder) in ("5", "6") and 6 <= eff_hour <= 9) or (str(folder) == "1" and eff_hour == 7 and not first_after_shabbat) else ""))
         except Exception as e:
             print(f"AI editing failed for folder {folder}: {e}")
             continue
@@ -3463,13 +3580,15 @@ def upgraded_main(g):
             # הודעה תקינה של "אין חדשות מתאימות" נחשבת הושלמה, כדי שהרצת חצי השעה לא תנסה שוב
             if flash_mode:
                 continue
-            mark_done(folder)
+            mark_done(folder, eff_key)
             continue
 
+        tlog(f"Folder {folder}: edition written, starting audio")
         mp3_name, wav_name = f"news_{folder}.mp3", f"news_{folder}.wav"
         upload_ok = False
         try:
             asyncio.run(g["create_tts"](edition.strip(), mp3_name))
+            tlog(f"Folder {folder}: audio ready")
             audio = g["AudioSegment"].from_mp3(mp3_name)
             audio = audio.set_frame_rate(8000).set_channels(1).set_sample_width(2)
             audio.export(wav_name, format="wav")
@@ -3489,6 +3608,7 @@ def upgraded_main(g):
             if upload.get("responseStatus") == "OK":
                 upload_ok = True
                 print(f"Uploaded to folder {folder}/{new_number}.wav: OK")
+                tlog(f"Folder {folder}: uploaded")
                 yemot_upload_bytes(token, f"ivr2:/{folder}/lastnum.txt", "lastnum.txt", str(int(new_number)).encode("utf-8"))
             else:
                 print(f"Yemot upload failed for folder {folder}: {upload}")
@@ -3506,13 +3626,13 @@ def upgraded_main(g):
             old_news.extend(new_fingerprints)
             old_news_set.update(new_fingerprints)
             save_history(old_news)
-            mark_done(folder)
+            mark_done(folder, eff_key)
 
         if str(folder) == "1":
             try:
-                _kind = ("regular" if flash_mode else "midnight" if now_il.hour == 0
-                         else "extended" if (now_il.hour in extended or first_after_shabbat) else "regular")
-                save_prev_edition(os.environ.get("YEMOT_TOKEN", ""), now_il, edition, _kind)
+                _kind = ("regular" if flash_mode else "midnight" if eff_hour == 0
+                         else "extended" if (eff_hour in extended or first_after_shabbat) else "regular")
+                save_prev_edition(os.environ.get("YEMOT_TOKEN", ""), now_il, edition, _kind, eh=eff_hour)
             except Exception as e:
                 print(f"Previous edition save failed: {e}")
 
