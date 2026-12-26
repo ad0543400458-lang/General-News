@@ -1214,6 +1214,29 @@ def fold_single_item_categories(text):
     return new
 
 
+ALERT_OPENERS = [
+    "אנו פותחים באירוע חריג ודרמטי, וכך התרחשו הדברים עד כה.",
+    "אירוע חריג ודרמטי מתרחש בשעות אלה, ואנו פותחים בו. כך התפתח האירוע עד כה.",
+    "מהדורה זו נפתחת באירוע חריג במיוחד. להלן השתלשלות האירוע מתחילתו ועד כה.",
+]
+
+
+def keep_lead(fn, text, prev):
+    """מפעיל פונקציית סינון חזרות על המהדורה בלי לגעת בידיעה הפותחת (ידיעת ההתראה)."""
+    lines = text.split("\n")
+    idx = next((i for i, l in enumerate(lines) if len(l.split()) >= 8), None)
+    if idx is None:
+        return fn(text, prev)
+    lead = lines[idx]
+    rest = "\n".join(lines[:idx] + lines[idx + 1:])
+    out = fn(rest, prev)
+    if "NO_NEWS" in out:
+        out = ""
+    ol = out.split("\n") if out else []
+    ol.insert(min(idx, len(ol)), lead)
+    return "\n".join(ol)
+
+
 def drop_repeated_sentences(text):
     """מסיר משפט שחוזר כמעט במלואו בתוך שלושת המשפטים הסמוכים (כותרת ואחריה אותו תוכן), בגוף המהדורה בלבד.
     נשאר המשפט הארוך יותר."""
@@ -1445,7 +1468,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
                       roster=None, hebrew_date="", prev_mode="regular", since_editions=""):
-    print("ai_editor.py version: 58")
+    print("ai_editor.py version: 59")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -1534,6 +1557,8 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                         "עד כאן המהדורה. אנו מאחלים למאזיננו ולכל עם ישראל "
                         "שבת שלום ושקטה. נשוב בעזרת השם במוצאי השבת."
                     )
+            if lead_hint and folder_num == "1":
+                intro_text = intro_text + " " + ALERT_OPENERS[now_dt.minute % len(ALERT_OPENERS)]
             return intro_text, outro_text
 
         if folder_num == "1":
@@ -1799,6 +1824,10 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     + str(lead_hint) +
                     "\nהיא חייבת לפתוח את המהדורה ולהיות הידיעה הראשונה, לפני כל ידיעה אחרת, "
                     "גם אם ידיעות אחרות מופיעות לפניה. אם יש כמה דיווחים על אותו אירוע, אחד אותם לידיעה אחת פותחת. "
+                    "הידיעה הפותחת חייבת לספר את השתלשלות האירוע מההתחלה ועד הרגע הזה, לפי סדר זמנים, "
+                    "עם כל מה שידוע: מה קרה, איפה, מתי, מי מעורב, תגובות רשמיות וההתפתחויות האחרונות. היא יכולה להיות ארוכה מידיעה רגילה, עד כמאתיים וחמישים מילים, ואסור להמציא פרט שאינו בידיעות. "
+                    "כלול אותה במלואה גם אם סומנה \"כבר דווח\" או נאמרה במהדורה קודמת, כי זו מהדורה מיוחדת על האירוע הזה. "
+                    "אל תפתח במשפט כללי כמו \"אירוע חריג\", כי משפט הפתיחה כבר מוקרא לפני הידיעה. "
                     "אם בין הידיעות אין אחת שמתאימה לנושא הזה, התעלם מכלל זה.\n"
                 )
         if folder_num == "1" and previous_editions and prev_mode in ("extended", "midnight"):
@@ -1940,11 +1969,16 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     raw_output = drop_cross_category_dupes(raw_output)
                     raw_output = strip_gregorian_date(raw_output)
                     if not (current_hour in (0, 7, 14, 19) or first_after_shabbat):
-                        raw_output = drop_repeated_vs_previous(raw_output, previous_editions)
-                        if "NO_NEWS" not in raw_output:
-                            raw_output = drop_repeated_sentences_vs_previous(raw_output, previous_editions)
-                        if "NO_NEWS" not in raw_output:
-                            raw_output = drop_similar_sentences_vs_previous(raw_output, previous_editions)
+                        if lead_hint:
+                            for _fn in (drop_repeated_vs_previous, drop_repeated_sentences_vs_previous,
+                                        drop_similar_sentences_vs_previous):
+                                raw_output = keep_lead(_fn, raw_output, previous_editions)
+                        else:
+                            raw_output = drop_repeated_vs_previous(raw_output, previous_editions)
+                            if "NO_NEWS" not in raw_output:
+                                raw_output = drop_repeated_sentences_vs_previous(raw_output, previous_editions)
+                            if "NO_NEWS" not in raw_output:
+                                raw_output = drop_similar_sentences_vs_previous(raw_output, previous_editions)
                         if "NO_NEWS" in raw_output:
                             print("Gemini output only repeated earlier editions: no edition.")
                             return ""
