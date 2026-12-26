@@ -327,6 +327,12 @@ V53_QUALITY_RULES = """
 (15) אל תזכיר חג המולד, כריסמס או כל חג של דת אחרת, גם אם הם מופיעים בידיעה. אם הם חלק מהסבר (למשל "הפסקת אש לתקופת חג המולד"), כתוב רק את העובדה עצמה: "הפסקת אש בת 48 שעות".
 (16) ידיעות בעלות ערך נמוך שאין להן מקום במהדורה: תאונה עם פצועים קל בלבד, אדם שנמצא בביתו, טקס חלוקת תעודות או פרסים, מוצר או המצאה שנשמעים כפרסומת. דלג עליהן.
 (17) עדכון קצר: אם אותו אירוע כבר נאמר במהדורה קודמת בלי עובדה חדשה (מספר, שם, התפתחות), דלג עליו גם אם הניסוח במקור שונה.
+(18) התפתחות בידיעה שנאמרה כבר במהדורה קודמת: פתח במשפט שמסביר בקצרה מה קרה, איפה ומי (כך שמי ששמע רק את המהדורה הזו יבין), ורק אחר כך הוסף את החדש. אסור לכתוב "בהמשך לידיעה הקודמת", "כאמור" או "כפי שדווח", כי המאזין לא שמע בהכרח את הידיעה הקודמת.
+(19) כתוב תמיד "צה"ל" ולא "צבא ההגנה לישראל".
+(20) אל תכלול ידיעה שהמשמעות שלה לא ברורה מהטקסט עצמו (למשל "הגיע לשיא" בלי מספרים, מי, מתי או כמה). אם אין בחומר פרטים מספיקים כדי להסביר מה קרה, דלג עליה.
+(21) ראיון בטלוויזיה: אל תזכיר את שם התוכנית או את שם המראיין, כתוב רק "בראיון" ושם המרואיין.
+(22) מספר סידורי כגון מחזור או סיבוב כתוב במילים ("המחזור הארבעה עשר"), לא באותיות עבריות כמו י"ד, כי הקריינות עלולה להקריא אותן כראשי תיבות אחרים.
+(23) לעולם אל תסיים מהדורה בשם קטגוריה בלי ידיעה אחריו.
 (9) חדשות צרכנות וכלכלת המשפחה (התייקרויות, מחירים, ארנונה, חשמל, מים, מס, חוק ההסדרים, מס רכישה, קרנות השתלמות) הן חשובות לציבור: כלול אותן בקטגוריית הכלכלה.
 """
 
@@ -1064,10 +1070,8 @@ def drop_repeated_sentences_vs_previous(text, previous_editions):
             if len(w) >= 8 and b:
                 cont = sum(1 for x in set(w) if x in pset) / len(set(w))
                 bc = len(b & pbi) / len(b)
-                if cont >= 0.85 and bc >= 0.6:
+                if cont >= 0.85 and bc >= 0.6 and i > 0:
                     nd += 1
-                    if i == 0:
-                        first_dropped = True
                     continue
             kept.append(sn)
         if len(kept) == len(sents):
@@ -1076,8 +1080,6 @@ def drop_repeated_sentences_vs_previous(text, previous_editions):
         if sum(len(_bigrams(k)[0]) for k in kept) < 6:
             continue
         txt = " ".join(kept)
-        if first_dropped and not txt.startswith("בהמשך"):
-            txt = "בהמשך לידיעה הקודמת, " + txt
         out.append(txt)
     if not nd:
         return text
@@ -1100,17 +1102,22 @@ def clean_v56(text):
         new = new.replace(a, b)
     new = _WX_DUP_RX.sub(r'\1', new)
     new = neutralize_holiday_names(new)
+    new = re.sub(r'צבא ההגנה לישראל|צבא הגנה לישראל', 'צה"ל', new)
+    new = re.sub(r'בהמשך לידיעה הקודמת,?\s*', '', new)
     if new != text:
         print("v56 cleanup applied (pregnancy / women-in-army / terminology / weather duplicate).")
     return new
 
 
-_XMAS_RX = re.compile(r'\s*(?:לתקופת |בתקופת |לקראת |בערב |ערב |במהלך |בזמן |ל|ב)?חג המולד(?: הנוצרי)?|\s*(?:הכריסמס|כריסמס|קריסמס)')
+_XMAS_RX = re.compile(r'\s*(?:לרגל |לקראת |לתקופת |בתקופת |בערב |ערב |במהלך |בזמן |עקב |של |ל|ב)?חג המולד(?: הנוצרי)?|\s*(?:הכריסמס|כריסמס|קריסמס)')
+_DANGLING_RX = re.compile(r'\s+(?:לרגל|לקראת|לתקופת|בתקופת|עקב|של|בערב)\s*(?=[,.])')
 
 
 def neutralize_holiday_names(text):
     """הסרת אזכור חג המולד מהמהדורה (הקו אינו מזכיר חגי דתות אחרות)."""
     new = _XMAS_RX.sub("", text)
+    if new != text:
+        new = _DANGLING_RX.sub("", new)
     new = re.sub(r'\s+([,.])', r'\1', new)
     if new != text:
         print("Removed a non-Jewish holiday name.")
@@ -1415,7 +1422,8 @@ def drop_empty_categories(text):
             names = name_re.findall(ln)
             nxt = next((x for x in lines[i + 1:] if x.strip()), "")
             nxt_is_header = bool(nxt.strip()) and not re.sub(r'[\s.:,;\-\u2013\u2014*#>]+', '', name_re.sub("", nxt))
-            if len(names) > 1 or not nxt.strip() or nxt_is_header or "ועכשיו בהרחבה" in nxt:
+            ends = bool(re.match(r'\s*(?:עד כאן|תודה שהאזנתם|אנו מאחלים|להתראות)', nxt))
+            if len(names) > 1 or not nxt.strip() or nxt_is_header or ends or "ועכשיו בהרחבה" in nxt:
                 removed += 1
                 continue
         out.append(ln)
@@ -1437,7 +1445,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
                       roster=None, hebrew_date="", prev_mode="regular", since_editions=""):
-    print("ai_editor.py version: 57")
+    print("ai_editor.py version: 58")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
