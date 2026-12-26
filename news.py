@@ -15,14 +15,63 @@ from google.genai import types
 import html
 import time
 
+def _tts_chunks(text, limit=1200):
+    sents = re.split(r'(?<=[.!?])\s+|\n+', text)
+    chunks, cur = [], ""
+    for s in sents:
+        s = s.strip()
+        if not s:
+            continue
+        if cur and len(cur) + len(s) + 1 > limit:
+            chunks.append(cur)
+            cur = s
+        else:
+            cur = (cur + " " + s).strip()
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+async def _tts_chunked(text, output_file):
+    """הקראה במקטעים קצרים (אם הקראת הטקסט כולו נכשלת שוב ושוב) ואיחוד לקובץ אחד."""
+    parts = []
+    try:
+        for i, ch in enumerate(_tts_chunks(text)):
+            part = f"{output_file}.part{i}"
+            for k in range(1, 4):
+                try:
+                    await edge_tts.Communicate(ch, "he-IL-AvriNeural", rate="+12%").save(part)
+                    break
+                except Exception:
+                    if k == 3:
+                        raise
+                    await asyncio.sleep(3 * k)
+            parts.append(part)
+        with open(output_file, "wb") as out:
+            for p in parts:
+                with open(p, "rb") as fh:
+                    out.write(fh.read())
+    finally:
+        for p in parts:
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+
+
 async def create_tts(text, output_file):
     # ניתן לשנות את הקצב (למשל "+10%" להאצה קלה, "+15%" להאצה משמעותית יותר, או "-10%" להאטה)
     last_error = None
+    text = re.sub(r'(מחזור|המחזור|הסיבוב|הסבב)\s+ה?י["\u05f4]ד', r'\1 הארבעה עשר', text)
     waits = [5, 15, 30, 60]
     for attempt in range(1, 6):
         try:
-            communicate = edge_tts.Communicate(text, "he-IL-AvriNeural", rate="+12%")
-            await communicate.save(output_file)
+            if attempt <= 2:
+                communicate = edge_tts.Communicate(text, "he-IL-AvriNeural", rate="+12%")
+                await communicate.save(output_file)
+            else:
+                print("TTS: trying chunked synthesis.")
+                await _tts_chunked(text, output_file)
             return
         except Exception as e:
             last_error = e
@@ -91,7 +140,7 @@ def _stop_kind(day):
 def _stop_window(day):
     """חלון ללא מהדורות ליום day: מהדלקת נרות בערב שלפניו ועד צאת היום."""
     start = get_sunset(day - timedelta(days=1)) - timedelta(minutes=40)
-    end = get_sunset(day) + timedelta(minutes=50)
+    end = get_sunset(day) + timedelta(minutes=(50 if _stop_kind(day) == "fast" else 40))
     return start, end
 
 def stop_kind_now(now_il):
@@ -1954,7 +2003,7 @@ _HYPERLOCAL = re.compile(r'עבודות (?:קרצוף|ריבוד|אספלט|פי
 _HYPERLOCAL_OK = re.compile(r'בני ברק|ירושלים|ביתר|בית שמש|אלעד|מודיעין עילית|רמת שלמה|אשדוד|כביש \d|איילון|כביש החוף|רכבת|נתב"ג')
 
 
-_LESSON = re.compile(r'(?:מסר|נשא|מוסר|ימסור|נושא)\s+(?:את\s+)?(?:שיעור|דרשה|שיעורו)|שיעור (?:בעניין|בנושא|כללי)|שיעורו (?:בעניין|בנושא)')
+_LESSON = re.compile(r'(?:מסר|נשא|מוסר|ימסור|נושא)\s+(?:את\s+)?(?:שיעור|דרשה|שיעורו)|שיעור (?:בעניין|בנושא|כללי)|שיעורו (?:בעניין|בנושא)|פרסם (?:רעיון|דבר תורה|וורט)|רעיון לפרשת|דבר תורה לפרשת')
 
 
 def is_plain_lesson(entry):
@@ -1970,6 +2019,7 @@ _MINOR_OK = re.compile(r'פיגוע|ירי|דקירה|דקירות|טיל|רקט
 _HOME_FOUND = re.compile(r'נמצא(?:ה)? (?:ללא רוח חיים|ללא סימני חיים|מחוסר הכרה) (?:בביתו|בביתה|בדירתו|בדירתה)')
 _HOME_OK = re.compile(r'רצח|דקירה|ירי|פלילי|פיגוע|שריפה|גז|התאבד|חשד')
 _CEREMONY = re.compile(r'חילק(?:ו)? תעודות|תעודות הצטיינות|חילוק תעודות')
+_LUXURY_SALE = re.compile(r'(?:פנטהאוז|פנטאוז|וילה|דירת גן|דופלקס)[^.]{0,80}(?:למכירה|מוצע(?:ת|ים)? למכירה|נמכר(?:ה|ת)?\b)|(?:למכירה|נמכר(?:ה)?)[^.]{0,60}(?:פנטהאוז|פנטאוז|וילה)')
 
 
 def is_low_value(entry):
@@ -1977,6 +2027,8 @@ def is_low_value(entry):
     text = f"{entry.get('title', '')} {entry.get('summary', '')}"
     text = re.sub(r'<[^>]+>', ' ', text)
     if _PROMO.search(text) or _CEREMONY.search(text):
+        return True
+    if _LUXURY_SALE.search(text) and re.search(r'מיליון', text):
         return True
     if _MINOR_INJ.search(text) and not _MINOR_OK.search(text):
         return True
@@ -2621,7 +2673,7 @@ def shabbat_start_if_just_ended(g, now_il):
     if not g["_stop_kind"](day):
         return None
     start, end = g["_stop_window"](day)
-    if end <= now_il < end + timedelta(minutes=70):
+    if end <= now_il < end + timedelta(minutes=100):
         d = day
         while g["_stop_kind"](d - timedelta(days=1)):
             d -= timedelta(days=1)
@@ -3239,7 +3291,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 58")
+    print("news.py version: 60")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
