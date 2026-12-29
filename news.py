@@ -2874,6 +2874,7 @@ _ROSTER_STOP = set("""אמר אמרה מסר מסרה הודיע הודיעה צ
 בממשלה בממשלת הממשלה הקודמת הקודם הרפורמים להיערך לתקיפה קורא קורא לדחות לדחות שהוא שהיא אדריכל הצרפתי הבריטי האמריקאי הרוסי
 האיראני הסעודי התורכי המצרי הגרמני בקואליציה בכנסת בישראל באיראן בלבנון בסוריה ברפורמה בתקציב מול ליד אחרי לפני בעקבות לקראת
 נגד בעד כדי אבל או בין עד מאז כמו""".split())
+_ROSTER_STOP |= {"היה", "היו", "יהיה", "כוח", "הרב"}
 _ROSTER_ALLOW = {"הרצי", "הלוי"}
 
 
@@ -3012,7 +3013,7 @@ SITUATION_MODEL = "gemini-3.5-flash-lite"
 SITUATION_HISTORY_PATH = "ivr2:/2/topics_history.txt"
 
 SITUATION_PICK_PROMPT = """אתה עורך של קו חדשות חרדי. לפניך כותרות היום. בחר נושא אחד שהמאזין הממוצע, שאינו עוקב מקרוב אחרי החדשות, לא מבין את הרקע שלו, ושיש לו היסטוריה או תהליך שכדאי להסביר: פרשה משפטית או פוליטית, מהלך חקיקה, מערכה או חזית, משבר כלכלי או ציבורי, רפורמה.
-כללים: הנושא חייב להיות מופיע בכותרות של היום. אל תבחר נושא שכבר הוסבר ברשימה "נושאים שהוסברו בעבר". אל תבחר רכילות, ספורט, תרבות חילונית, אירוע מקומי קטן או נושא שאינו הולם קהל שומר תורה ומצוות.
+כללים: הנושא חייב להיות מופיע בכותרות של היום. אל תבחר נושא שכבר הוסבר ברשימה "נושאים שהוסברו בעבר". העדף נושא גדול ומוכר, עם היסטוריה ידועה ומבוססת שאפשר להסביר בביטחון (ולא נושא טכני או נישתי). אל תבחר רכילות, ספורט, תרבות חילונית, אירוע מקומי קטן או נושא שאינו הולם קהל שומר תורה ומצוות.
 החזר בדיוק שתי שורות, ובלי שום דבר אחר:
 TOPIC: כותרת הנושא בקצרה (עד שמונה מילים)
 FOCUS: משפט אחד שמבהיר מה בדיוק להסביר
@@ -3102,19 +3103,30 @@ def situation_edition(g, now_il, token):
     headlines = "\n".join("- " + t for t in titles[:80])
     hist_txt = yemot_download_text(token, SITUATION_HISTORY_PATH) if token else ""
     hist = [l.strip() for l in (hist_txt or "").splitlines() if l.strip()][-30:]
-    pick = _gen_text(g, SITUATION_PICK_PROMPT + "\nנושאים שהוסברו בעבר:\n" + ("\n".join(hist) or "(אין)"),
-                     "כותרות היום:\n" + headlines, temperature=0.2)
-    m_t = re.search(r"TOPIC:\s*(.+)", pick or "")
-    m_f = re.search(r"FOCUS:\s*(.+)", pick or "")
-    if not m_t or "NO_TOPIC" in (pick or ""):
-        print("Situation: no suitable topic.")
-        return ""
-    topic = m_t.group(1).strip().strip('"')
-    focus = (m_f.group(1).strip() if m_f else topic)
-    print(f"Situation topic: {topic}")
-    draft = _gen_text(g, SITUATION_WRITE_PROMPT.format(topic=topic, focus=focus, headlines=headlines),
-                      "כתוב את ההסבר.", temperature=0.3)
-    if not draft or "NO_NEWS" in draft or len(draft.split()) < 150:
+    draft = ""
+    topic = focus = ""
+    tried = []
+    for _round in range(3):
+        pick = _gen_text(g, SITUATION_PICK_PROMPT + "\nנושאים שהוסברו בעבר או שנכשלו:\n"
+                         + ("\n".join(hist + tried) or "(אין)"),
+                         "כותרות היום:\n" + headlines, temperature=0.2)
+        m_t = re.search(r"TOPIC:\s*(.+)", pick or "")
+        m_f = re.search(r"FOCUS:\s*(.+)", pick or "")
+        if not m_t or "NO_TOPIC" in (pick or ""):
+            print("Situation: no suitable topic.")
+            break
+        topic = m_t.group(1).strip().strip('"')
+        focus = (m_f.group(1).strip() if m_f else topic)
+        print(f"Situation topic (round {_round + 1}): {topic}")
+        out = _gen_text(g, SITUATION_WRITE_PROMPT.format(topic=topic, focus=focus, headlines=headlines),
+                        "כתוב את ההסבר.", temperature=0.3)
+        n_words = len((out or "").split())
+        if out and "NO_NEWS" not in out and n_words >= 150:
+            draft = out
+            break
+        print(f"Situation: draft rejected ({n_words} words, NO_NEWS={'NO_NEWS' in (out or '')}). Trying another topic.")
+        tried.append(topic)
+    if not draft:
         print("Situation: no reliable draft.")
         return ""
     checked = _gen_text(g, SITUATION_CHECK_PROMPT.format(text=draft, headlines=headlines), "בדוק ותקן.", temperature=0.1)
@@ -3489,7 +3501,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 63")
+    print("news.py version: 64")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
@@ -3642,7 +3654,7 @@ def upgraded_main(g):
                 print(f"Situation edition failed: {e}")
                 edition2 = ""
             if not edition2:
-                mark_done(folder, eff_key)
+                print("Folder 2: no edition produced. Not marking done, so the retry run can try again.")
                 continue
             mp3_2, wav_2 = "news_2.mp3", "news_2.wav"
             ok2 = False
