@@ -323,6 +323,12 @@ categories = {
         "keywords": [],
         "max_age_seconds": 3600  # ברירת מחדל: שעה אחת
     },
+    "2": {
+        "name": "תמונת מצב",
+        "sources": [],
+        "keywords": [],
+        "max_age_seconds": 86400
+    },
     "5": {
         "name": "מזג אוויר",
         "sources": sources_weather,
@@ -939,7 +945,7 @@ def run_truth_segment(now_il):
             # בדיקה אם כבר נוצר קטע היום
             response = requests.post(
                 list_url,
-                data={"token": token, "path": "ivr2:/2/"},
+                data={"token": token, "path": "ivr2:/3/"},
                 timeout=30
             )
             response.raise_for_status()
@@ -1012,7 +1018,7 @@ def run_truth_segment(now_il):
                 files={"file": audio_file},
                 data={
                     "token": token,
-                    "path": f"ivr2:/2/{new_number}.wav",
+                    "path": f"ivr2:/3/{new_number}.wav",
                     "convertAudio": "1"
                 },
                 timeout=60
@@ -1031,7 +1037,7 @@ def run_truth_segment(now_il):
             files={"file": (marker_name, marker_content.encode("utf-8"))},
             data={
                 "token": token,
-                "path": f"ivr2:/2/{marker_name}"
+                "path": f"ivr2:/3/{marker_name}"
             },
             timeout=30
         )
@@ -1070,8 +1076,27 @@ POLLS_USE_SEARCH = False
 
 # True = להריץ את הסקר וההימור מיד בריצה הבאה, לבדיקה. בשימוש רגיל להשאיר False.
 POLLS_TEST_NOW = False
-POLL_EXT = "3"   # שלוחת הסקרים
-BET_EXT = "4"    # שלוחת ההימורים
+POLL_EXT = "8"   # שלוחת הסקרים (בימות)
+BET_EXT = "9"    # שלוחת ההימורים (בימות)
+
+# מיפוי בין מזהה השלוחה בתוך הקוד לבין מספר השלוחה בימות המשיח.
+# בקוד: 1 חדשות, 2 תמונת מצב, 5 מזג אוויר, 6 תחבורה, 7 נדל"ן, 8 רמת שלמה.
+# בימות: 1 חדשות, 2 תמונת מצב, 3 האמת שמאחורי הפוליטיקה, 4 מזג אוויר, 6 תחבורה, 7 נדל"ן ושכונה (שתי מהדורות באותה שלוחה), 8 סקרים, 9 הימורים.
+YEMOT_FOLDER = {"1": "1", "2": "2", "5": "4", "6": "6", "7": "7", "8": "7"}
+
+
+def yf(folder):
+    return YEMOT_FOLDER.get(str(folder), str(folder))
+
+
+# רמת שלמה: ידיעת שכונה נכללת רק אם הטקסט מזכיר את רמת שלמה או רחוב שוודאי נמצא בה.
+# אפשר להוסיף כאן עוד שמות רחובות שאתה בטוח שנמצאים ברמת שלמה.
+RAMAT_SHLOMO_STREETS = ["רמת שלמה", "רמת-שלמה", "הרב ברים", "הרב פטאל", "ברכת אברהם", "משטפנשט", "שטפנשט"]
+
+
+def ramat_shlomo_ok(text):
+    t = re.sub(r"\s+", " ", text or "")
+    return any(name in t for name in RAMAT_SHLOMO_STREETS)
 
 # שמות קובצי השמע בתיקיית כל סקר/הימור. לחזרה לשמות הישנים: {"Q": "Q", "A": "A", "B": "B", "C": "C"}
 POLL_FILE_NAMES = {"Q": "Q", "A": "A1", "B": "A2", "C": "A3"}
@@ -2203,7 +2228,7 @@ def apply(g):
 
     original_truth = g["run_truth_segment"]
     truth_state = {}
-    TRUTH_TOPICS_PATH = "ivr2:/2/truth_topics.txt"
+    TRUTH_TOPICS_PATH = "ivr2:/3/truth_topics.txt"
 
     def load_truth_topics(token):
         try:
@@ -2218,7 +2243,7 @@ def apply(g):
         if not forced and not (now_il.weekday() in (0, 4) and 0 <= now_il.hour <= 22):
             return
         token = os.environ.get("YEMOT_TOKEN", "")
-        marker = read_text(token, f"ivr2:/2/truth_{now_il:%Y%m%d}.txt") if token else None
+        marker = read_text(token, f"ivr2:/3/truth_{now_il:%Y%m%d}.txt") if token else None
         if marker and "האמת" in marker:
             print("Truth segment already uploaded today.")
             return
@@ -2231,7 +2256,7 @@ def apply(g):
         # זוכרים את הנושא רק אחרי שהקטע באמת עלה, כדי לא לחזור עליו בשבועות הבאים
         topic = truth_state.pop("topic", None)
         if topic and token:
-            after = read_text(token, f"ivr2:/2/truth_{now_il:%Y%m%d}.txt")
+            after = read_text(token, f"ivr2:/3/truth_{now_il:%Y%m%d}.txt")
             if after and "האמת" in after:
                 topics = load_truth_topics(token)
                 topics.append(topic)
@@ -2599,6 +2624,7 @@ def tzintuk_send(now_il, alert, test=False):
 def next_edition_number(token, folder):
     """מספר הקובץ הבא בשלוחה. לא נסמך על רשימת הקבצים בלבד, כי היא לפעמים מתעכבת או חוזרת ריקה.
     לוקח את הגבוה מבין הרשימה לבין מספר שנשמר בקובץ lastnum.txt, ובודק שהקובץ לא קיים כדי לא לדרוס."""
+    folder = yf(folder)
     listed = 0
     got_listing = False
     try:
@@ -2906,10 +2932,15 @@ def build_roster(token, raw_text):
 
 _HEB_MONTHS = {1: "ניסן", 2: "אייר", 3: "סיוון", 4: "תמוז", 5: "אב", 6: "אלול", 7: "תשרי", 8: "חשוון", 9: "כסלו",
                10: "טבת", 11: "שבט", 12: "אדר", 13: "אדר שני"}
-_HEB_DAY_LETTERS = {1: "אלף", 2: "בית", 3: "גימל", 4: "דלת", 5: "הא", 6: "ואו", 7: "זין", 8: "חית", 9: "טית", 10: "יוד",
-                    11: "יוד אלף", 12: "יוד בית", 13: "יוד גימל", 14: "יוד דלת", 15: "טו", 16: "טז", 17: "יוד זין",
-                    18: "יוד חית", 19: "יוד טית", 20: "כף", 21: "כף אלף", 22: "כף בית", 23: "כף גימל", 24: "כף דלת",
-                    25: "כף הא", 26: "כף ואו", 27: "כף זין", 28: "כף חית", 29: "כף טית", 30: "למד"}
+_HEB_DAY_LETTERS = {1: "אָלֶף", 2: "בֵּית", 3: "גִּימֶל", 4: "דָּלֶת", 5: "הֵא", 6: "וָו", 7: "זַיִן", 8: "חֵית",
+                    9: "טֵית", 10: "יוֹד", 11: "יוֹד אָלֶף", 12: "יוֹד בֵּית", 13: "יוֹד גִּימֶל", 14: "יוֹד דָּלֶת",
+                    15: "טֶט וָו", 16: "טֶט זַיִן", 17: "יוֹד זַיִן", 18: "יוֹד חֵית", 19: "יוֹד טֵית",
+                    20: "כַּף", 21: "כַּף אָלֶף", 22: "כַּף בֵּית", 23: "כַּף גִּימֶל", 24: "כַּף דָּלֶת",
+                    25: "כַּף הֵא", 26: "כַּף וָו", 27: "כַּף זַיִן", 28: "כַּף חֵית", 29: "כַּף טֵית", 30: "לָמֶד"}
+# חודש עם ניקוד ואות ההיחס "ב", כדי שההקראה תהיה נכונה
+_HEB_MONTHS_IN = {1: "בְּנִיסָן", 2: "בְּאִיָּיר", 3: "בְּסִיוָן", 4: "בְּתַמּוּז", 5: "בְּאָב", 6: "בֶּאֱלוּל",
+                  7: "בְּתִשְׁרֵי", 8: "בְּחֶשְׁוָן", 9: "בְּכִסְלֵו", 10: "בְּטֵבֵת", 11: "בִּשְׁבָט",
+                  12: "בַּאֲדָר", 13: "בַּאֲדָר שֵׁנִי"}
 
 
 def hebrew_date_str(now_il):
@@ -2918,11 +2949,11 @@ def hebrew_date_str(now_il):
         jc = _jcal(now_il.date())
         m, d = jc.jewish_month, jc.jewish_day
         if m == 12 and jc.is_jewish_leap_year():
-            name = "אדר ראשון"
+            in_month = "בַּאֲדָר רִאשׁוֹן"
         else:
-            name = _HEB_MONTHS[m]
+            in_month = _HEB_MONTHS_IN[m]
         day_words = _HEB_DAY_LETTERS.get(d, str(d))
-        return f"יום {_WEEKDAYS_HE[now_il.weekday()]}, {day_words} ב{name}"
+        return f"יום {_WEEKDAYS_HE[now_il.weekday()]}, {day_words} {in_month}"
     except Exception as e:
         print(f"Hebrew date failed: {e}")
         return ""
@@ -2936,7 +2967,7 @@ FLASH_PROMPT = """
    כלול: מה קרה, איפה ומתי, מספר נפגעים או היקף הנזק אם נמסר, תגובות רשמיות ופעולות כוחות הביטחון, וההתפתחויות האחרונות לפי סדר זמנים.
 2. אם יש פרטים שעדיין לא ידועים, אמור זאת במשפט קצר ("בשלב זה טרם נמסר...") ולא יותר.
 3. נפגעים: מספרים כפי שנמסרו בלבד, בלשון מכובדת ובלי תיאורים גרפיים. אם הנתונים סותרים בין ידיעות, אמור "על פי הדיווחים הראשוניים" וציין את הטווח.
-4. פתח במשפט אחד שמסכם את עיקר האירוע, ורק אחר כך הפרטים. אל תפתח במילים "אירוע חריג", כי משפט כזה מוקרא לפני הטקסט שלך. כתוב משפטים קצרים וברורים, בלשון דיבור תקנית, מספרים במילים.
+4. פתח במילים "אנו פותחים ב" ואחריהן תיאור קצר של האירוע בעוצמה שמתאימה לגודלו (אירוע ענק בדרמטיות, בינוני בנימה מתונה). אל תכתוב "כך התפתח האירוע" או "להלן ההשתלשלות": אחרי משפט הפתיחה פשוט ספר לפי סדר זמנים. כתוב משפטים קצרים וברורים, בלשון דיבור תקנית, מספרים במילים.
 5. אורך: מאה עשרים עד מאתיים וחמישים מילים, בלי כותרות, בלי רשימות ובלי סימני עיצוב.
 6. אל תוסיף דעה, ניתוח, משפטי תמיכה או הערכות. אל תקריא את שם האתר או המקור. אם נאמר שם של גורם רשמי, ציין את תפקידו כפי שכתוב בידיעות בלבד.
 7. אל תכלול תוכן שאינו הולם קהל שומר תורה ומצוות (בידור, ספורט, תיאורים לא צנועים).
@@ -2972,12 +3003,167 @@ def flash_edition(g, raw_text, alert, prev_ctx, now_il):
         return ""
     body = ai_editor.prepare_text_for_tts(text)
     spoken = ai_editor.spoken_time(now_il.hour, now_il.minute) or f"{now_il:%H:%M}"
-    intro = ai_editor.apply_pronunciation(f"עדכון מיוחד, השעה {spoken}. אירוע חריג ודרמטי, וכך התרחשו הדברים עד כה.")
+    intro = ai_editor.apply_pronunciation(f"עדכון מיוחד, השעה {spoken}.")
     outro = "עד כאן העדכון המיוחד."
     return f"{intro}\n\n{body}\n\n{outro}"
 
 
+SITUATION_MODEL = "gemini-3.5-flash-lite"
+SITUATION_HISTORY_PATH = "ivr2:/2/topics_history.txt"
+
+SITUATION_PICK_PROMPT = """אתה עורך של קו חדשות חרדי. לפניך כותרות היום. בחר נושא אחד שהמאזין הממוצע, שאינו עוקב מקרוב אחרי החדשות, לא מבין את הרקע שלו, ושיש לו היסטוריה או תהליך שכדאי להסביר: פרשה משפטית או פוליטית, מהלך חקיקה, מערכה או חזית, משבר כלכלי או ציבורי, רפורמה.
+כללים: הנושא חייב להיות מופיע בכותרות של היום. אל תבחר נושא שכבר הוסבר ברשימה "נושאים שהוסברו בעבר". אל תבחר רכילות, ספורט, תרבות חילונית, אירוע מקומי קטן או נושא שאינו הולם קהל שומר תורה ומצוות.
+החזר בדיוק שתי שורות, ובלי שום דבר אחר:
+TOPIC: כותרת הנושא בקצרה (עד שמונה מילים)
+FOCUS: משפט אחד שמבהיר מה בדיוק להסביר
+אם אין נושא מתאים, החזר רק: NO_TOPIC
+"""
+
+SITUATION_WRITE_PROMPT = """אתה כותב קטע הסבר קצר להקראה בקול בקו חדשות חרדי, בסגנון ערך באנציקלופדיה: מה זה, איך זה התחיל, איך זה התפתח עד היום, ומה המשמעות. הקהל לא עוקב מקרוב אחרי החדשות ולא מכיר את הרקע.
+הנושא: {topic}
+מוקד ההסבר: {focus}
+מבנה: (1) משפט פתיחה שמסביר במה מדובר ולמה זה בחדשות היום. (2) הרקע וההתפתחות לפי סדר זמנים, מההתחלה ועד היום. (3) המצב היום, על פי הכותרות שלמטה בלבד. (4) מה המשמעות ומה האפשרויות הידועות להמשך, בלי תחזיות ובלי השערות.
+כללים:
+- אורך: ארבע מאות וחמישים עד שש מאות וחמישים מילים. בלי כותרות, בלי רשימות, בלי סימני עיצוב.
+- דיוק מעל הכול: כתוב רק עובדות מבוססות וידועות. אם אינך בטוח בתאריך, במספר, בשם או בציטוט, אל תכתוב אותו, או כתוב במילים כלליות ("לפני כמה שנים", "בשנים האחרונות"). המצב של היום נלקח רק מהכותרות.
+- בנושא משפטי: כבוד מלא לחזקת החפות. "לפי כתב האישום", "הוא מכחיש". בלי שיפוט ובלי הטיה לאף צד ואף מפלגה.
+- בנושא גיוס חרדים: ניסוח קר ועובדתי, בלי מילות שבח והישג, ומותר משפט אחד מיוחס שהציבור החרדי ורבניו מתנגדים לגיוס מתוך דאגה ללימוד התורה ולשמירת המצוות.
+- לשון דיבור תקנית ומכובדת, משפטים קצרים וברורים, מספרים במילים. אל תזכיר מקורות או אתרים. בלי הומור.
+- אל תכלול תוכן שאינו הולם קהל שומר תורה ומצוות.
+- אל תפתח במילים "בנוסף" או "כמו כן", ואל תאמר שאתה מסביר: פשוט התחל.
+- אם אי אפשר לכתוב הסבר אמין, החזר בדיוק: NO_NEWS
+כותרות היום:
+{headlines}
+"""
+
+SITUATION_CHECK_PROMPT = """אתה בודק עובדות קפדן. לפניך טקסט הסבר להקראה, והכותרות של היום. עבור על הטקסט והסר או נסח מחדש בצורה כללית כל פרט ספציפי (תאריך, מספר, שם, ציטוט, שם של תפקיד) שאינך בטוח בו לגמרי או שאינו מבוסס. פרט שמופיע בכותרות נשאר. אל תוסיף מידע חדש, ואל תקצר את הטקסט יותר מהנדרש.
+החזר את הטקסט המתוקן בלבד, באותו סגנון, בלי הערות ובלי הסברים.
+הטקסט:
+{text}
+
+כותרות היום:
+{headlines}
+"""
+
+
+def _gen_text(g, system, contents, temperature=0.3, tries=3):
+    api_key = os.environ.get("GEMINI_API_KEY", "")
+    if not api_key:
+        return ""
+    for attempt in range(1, tries + 1):
+        try:
+            client = g["genai"].Client(api_key=api_key)
+            resp = client.models.generate_content(
+                model=SITUATION_MODEL,
+                config=g["types"].GenerateContentConfig(system_instruction=system, temperature=temperature),
+                contents=contents)
+            return (resp.text or "").strip()
+        except Exception as e:
+            print(f"Situation call attempt {attempt}/{tries} failed: {e}")
+            if attempt < tries:
+                time.sleep(10 * attempt)
+    return ""
+
+
+def situation_edition(g, now_il, token):
+    """תמונת מצב: הסבר רקע על נושא אחד מחדשות היום. מחזיר טקסט להקראה או ריק."""
+    import ai_editor
+    from concurrent.futures import ThreadPoolExecutor
+    feedparser = g["feedparser"]
+    def _fetch(src):
+        try:
+            return feedparser.parse(src, agent=g["USER_AGENT"]).entries[:25]
+        except Exception:
+            return []
+    titles, seen_t = [], set()
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for entries in ex.map(_fetch, sources_general):
+            for it in entries:
+                try:
+                    if not getattr(it, "published_parsed", None):
+                        continue
+                    pub = datetime(*it.published_parsed[:6], tzinfo=timezone.utc).astimezone(now_il.tzinfo)
+                    if (now_il - pub).total_seconds() > 24 * 3600:
+                        continue
+                    if is_blocked(it) or is_hyperlocal(it) or is_low_value(it) or is_plain_lesson(it):
+                        continue
+                    t = re.sub(r'\s*-\s*[^\-]+\s*$', '', it.title.strip())
+                    t = re.sub(r'<.*?>|[A-Za-z]+', '', t).strip()
+                    key = " ".join(re.findall(r'[\u0590-\u05FF]{3,}', t)[:6])
+                    if len(t) < 12 or key in seen_t:
+                        continue
+                    seen_t.add(key)
+                    titles.append(t)
+                except Exception:
+                    continue
+    print(f"Situation: {len(titles)} headlines")
+    if len(titles) < 8:
+        return ""
+    headlines = "\n".join("- " + t for t in titles[:80])
+    hist_txt = yemot_download_text(token, SITUATION_HISTORY_PATH) if token else ""
+    hist = [l.strip() for l in (hist_txt or "").splitlines() if l.strip()][-30:]
+    pick = _gen_text(g, SITUATION_PICK_PROMPT + "\nנושאים שהוסברו בעבר:\n" + ("\n".join(hist) or "(אין)"),
+                     "כותרות היום:\n" + headlines, temperature=0.2)
+    m_t = re.search(r"TOPIC:\s*(.+)", pick or "")
+    m_f = re.search(r"FOCUS:\s*(.+)", pick or "")
+    if not m_t or "NO_TOPIC" in (pick or ""):
+        print("Situation: no suitable topic.")
+        return ""
+    topic = m_t.group(1).strip().strip('"')
+    focus = (m_f.group(1).strip() if m_f else topic)
+    print(f"Situation topic: {topic}")
+    draft = _gen_text(g, SITUATION_WRITE_PROMPT.format(topic=topic, focus=focus, headlines=headlines),
+                      "כתוב את ההסבר.", temperature=0.3)
+    if not draft or "NO_NEWS" in draft or len(draft.split()) < 150:
+        print("Situation: no reliable draft.")
+        return ""
+    checked = _gen_text(g, SITUATION_CHECK_PROMPT.format(text=draft, headlines=headlines), "בדוק ותקן.", temperature=0.1)
+    if checked and len(checked.split()) >= max(150, int(len(draft.split()) * 0.6)):
+        draft = checked
+    else:
+        print("Situation: check pass unusable, using draft.")
+    try:
+        draft = ai_editor.clean_v56(draft)
+    except Exception as e:
+        print(f"Situation clean failed: {e}")
+    draft = re.sub(r"[*#]+", "", draft)
+    body = ai_editor.prepare_text_for_tts(draft)
+    spoken = ai_editor.spoken_time(now_il.hour, now_il.minute) or f"{now_il:%H:%M}"
+    topic_spoken = ai_editor.apply_pronunciation(topic)
+    intro = ai_editor.apply_pronunciation(f"אתם מאזינים לתמונת מצב, השעה {spoken}. הנושא: {topic_spoken}.")
+    outro = "עד כאן תמונת מצב. תודה שהאזנתם."
+    if token:
+        try:
+            hist = (hist + [topic])[-30:]
+            yemot_upload_bytes(token, SITUATION_HISTORY_PATH, "topics_history.txt", "\n".join(hist).encode("utf-8"))
+        except Exception as e:
+            print(f"Situation history save failed: {e}")
+    return f"{intro}\n\n{body}\n\n{outro}"
 PREV_EDITIONS_PATH = "ivr2:/1/prev_editions.txt"
+WEEK_EDITIONS_PATH = "ivr2:/1/week_editions.txt"
+WEEK_DAYS = 7
+
+
+def load_week_editions(token, now_il):
+    """כל המהדורות מהשבוע האחרון (נוסח מקוצר), לסינון חזרות בקוד ולסימון ידיעות שכבר נאמרו."""
+    if not token:
+        return ""
+    txt = yemot_download_text(token, WEEK_EDITIONS_PATH)
+    if not txt:
+        return ""
+    try:
+        items = json.loads(txt)
+    except Exception:
+        return ""
+    out = []
+    for it in items:
+        try:
+            ts = datetime.fromisoformat(it["ts"])
+            if 0 < (now_il - ts).total_seconds() <= WEEK_DAYS * 86400:
+                out.append(it["text"])
+        except Exception:
+            continue
+    return "\n".join(out)
 
 
 def _entry_kind(it, ts):
@@ -3116,6 +3302,18 @@ def save_prev_edition(token, now_il, edition, kind="regular", eh=None):
     items = list(reversed(keep))
     yemot_upload_bytes(token, PREV_EDITIONS_PATH, "prev_editions.txt",
                        json.dumps(items, ensure_ascii=False).encode("utf-8"))
+    # זיכרון שבועי (מקוצר), רק לסינון חזרות
+    try:
+        wk = []
+        wtxt = yemot_download_text(token, WEEK_EDITIONS_PATH)
+        if wtxt:
+            wk = json.loads(wtxt)
+        wk.append({"ts": now_il.isoformat(), "kind": kind, "text": re.sub(r"\s+", " ", edition).strip()[:3000]})
+        wk = [w for w in wk if (now_il - datetime.fromisoformat(w["ts"])).total_seconds() <= WEEK_DAYS * 86400]
+        yemot_upload_bytes(token, WEEK_EDITIONS_PATH, "week_editions.txt",
+                           json.dumps(wk, ensure_ascii=False).encode("utf-8"))
+    except Exception as e:
+        print(f"Week memory save failed: {e}")
 
 
 # ==================================================
@@ -3291,12 +3489,12 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 61")
+    print("news.py version: 63")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
 
-    scheduled_hours = {"1": None, "5": [0, 7, 14, 19], "6": [0, 7, 14, 19],
+    scheduled_hours = {"1": None, "2": [19], "5": [0, 7, 14, 19], "6": [0, 7, 14, 19],
                        "7": [0, 7, 14, 19], "8": [0, 7, 14, 19]}
     extended = {7: 7 * 3600, 14: 7 * 3600, 19: 5 * 3600, 0: 24 * 3600}
 
@@ -3330,7 +3528,7 @@ def upgraded_main(g):
     yemot_token = os.environ.get("YEMOT_TOKEN", "")
 
     def done_path(f):
-        return f"ivr2:/{f}/done_marker.txt"
+        return f"ivr2:/{yf(f)}/done_marker.txt" if str(f) != "8" else "ivr2:/7/done_marker_8.txt"
 
     def is_done(f, key=None):
         # הסימון נשמר בימות (ולא בקובץ מקומי), כדי שיישמר בין הרצות
@@ -3434,6 +3632,46 @@ def upgraded_main(g):
             print(f"Retry run: folder {folder} was not completed this hour. Trying again.")
         elif is_done(folder) and not FORCE_ED:
             print(f"Folder {folder}: this hour's edition was already completed. Skipping (no duplicate).")
+            continue
+
+        if str(folder) == "2":
+            token2 = os.environ.get("YEMOT_TOKEN", "")
+            try:
+                edition2 = situation_edition(g, now_il, token2)
+            except Exception as e:
+                print(f"Situation edition failed: {e}")
+                edition2 = ""
+            if not edition2:
+                mark_done(folder, eff_key)
+                continue
+            mp3_2, wav_2 = "news_2.mp3", "news_2.wav"
+            ok2 = False
+            try:
+                asyncio.run(g["create_tts"](edition2.strip(), mp3_2))
+                audio2 = g["AudioSegment"].from_mp3(mp3_2).set_frame_rate(8000).set_channels(1).set_sample_width(2)
+                audio2.export(wav_2, format="wav")
+                n2 = next_edition_number(token2, folder)
+                if n2 is None:
+                    print("Folder 2: could not determine a safe file number. Not uploading.")
+                else:
+                    with open(wav_2, "rb") as f2:
+                        up2 = requests.post(g["YEMOT_API"] + "UploadFile", files={"file": f2},
+                                            data={"token": token2, "path": f"ivr2:/{yf(folder)}/{n2}.wav",
+                                                  "convertAudio": "1"}, timeout=60).json()
+                    if up2.get("responseStatus") == "OK":
+                        ok2 = True
+                        print(f"Uploaded situation picture to folder 2/{n2}.wav: OK")
+                        yemot_upload_bytes(token2, f"ivr2:/{yf(folder)}/lastnum.txt", "lastnum.txt", str(int(n2)).encode("utf-8"))
+                    else:
+                        print(f"Yemot upload failed for folder 2: {up2}")
+            except Exception as e:
+                print(f"Error creating/uploading situation picture: {e}")
+            finally:
+                for tmp in (wav_2, mp3_2):
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+            if ok2:
+                mark_done(folder, eff_key)
             continue
 
         raw_items, new_fingerprints, seen = [], [], set()
@@ -3559,6 +3797,16 @@ def upgraded_main(g):
             enrich_items(raw_items, folder)
         except Exception as e:
             print(f"Enrichment failed (continuing with titles): {e}")
+        if str(folder) == "8":
+            _before = len(raw_items)
+            raw_items = [i for i in raw_items if ramat_shlomo_ok(i["news_content"])]
+            print(f"Ramat Shlomo filter: kept {len(raw_items)} of {_before} items.")
+            if not raw_items:
+                if not flash_mode:
+                    old_news.extend(new_fingerprints)
+                    old_news_set.update(new_fingerprints)
+                    mark_done(folder, eff_key)
+                continue
         # "---" משמש כמפריד, לכן מוסר מתוך הידיעות עצמן
         raw_text = "\n---\n".join(i["news_content"].replace("---", " ") for i in raw_items)
         if str(folder) in ("6", "7", "8"):
@@ -3578,6 +3826,7 @@ def upgraded_main(g):
                         + "\n---\n".join(_plain(i) for i in raw_items))
 
         prev_ctx = ""
+        week_ctx = ""
         since_ctx = ""
         prev_mode = "regular"
         roster_now = {}
@@ -3600,7 +3849,11 @@ def upgraded_main(g):
                     since_ctx = load_since_editions(os.environ.get("YEMOT_TOKEN", ""), now_il)
                     print(f"Editions since the previous extended: {len(since_ctx)} chars")
                 print(f"Previous editions context ({prev_mode}): {len(prev_ctx)} chars")
-                raw_text = tag_repeated(raw_text, prev_ctx, {
+                week_ctx = ""
+                if prev_mode == "regular" and not flash_mode:
+                    week_ctx = load_week_editions(os.environ.get("YEMOT_TOKEN", ""), now_il)
+                    print(f"Week memory: {len(week_ctx)} chars")
+                raw_text = tag_repeated(raw_text, (week_ctx or prev_ctx) if prev_mode == "regular" else prev_ctx, {
                     "regular": "כבר דווח במהדורה קודמת",
                     "extended": "כבר דווח במהדורה המורחבת הקודמת",
                     "midnight": "כבר דווח במהדורת חצות הקודמת"}[prev_mode])
@@ -3621,6 +3874,7 @@ def upgraded_main(g):
                     lead_hint=((tz_alert or {}).get("topic", "") + " - " + (tz_alert or {}).get("reason", "")
                                if (str(folder) == "1" and tz_alert) else ""),
                     previous_editions=prev_ctx, prev_mode=prev_mode, since_editions=since_ctx,
+                    repeat_memory=(week_ctx if str(folder) == "1" else ""),
                     roster=(roster_now if str(folder) == "1" else None),
                     hebrew_date=(hebrew_date_str(now_il) if (str(folder) in ("5", "6") and 6 <= eff_hour <= 9) or (str(folder) == "1" and eff_hour == 7 and not first_after_shabbat) else ""))
         except Exception as e:
@@ -3654,14 +3908,14 @@ def upgraded_main(g):
             with open(wav_name, "rb") as f:
                 upload = requests.post(
                     g["YEMOT_API"] + "UploadFile", files={"file": f},
-                    data={"token": token, "path": f"ivr2:/{folder}/{new_number}.wav",
+                    data={"token": token, "path": f"ivr2:/{yf(folder)}/{new_number}.wav",
                           "convertAudio": "1"},
                     timeout=60).json()
             if upload.get("responseStatus") == "OK":
                 upload_ok = True
                 print(f"Uploaded to folder {folder}/{new_number}.wav: OK")
                 tlog(f"Folder {folder}: uploaded")
-                yemot_upload_bytes(token, f"ivr2:/{folder}/lastnum.txt", "lastnum.txt", str(int(new_number)).encode("utf-8"))
+                yemot_upload_bytes(token, f"ivr2:/{yf(folder)}/lastnum.txt", "lastnum.txt", str(int(new_number)).encode("utf-8"))
             else:
                 print(f"Yemot upload failed for folder {folder}: {upload}")
         except Exception as e:
