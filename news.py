@@ -2526,6 +2526,25 @@ def tzintuk_load(token):
         return {}
 
 
+def tzintuk_recent_topics(state, now_il, days=7):
+    out = []
+    for h in state.get("history", []) or []:
+        try:
+            if (now_il - datetime.fromisoformat(h["ts"])).total_seconds() <= days * 86400:
+                out.append(h["topic"])
+        except Exception:
+            continue
+    return out
+
+
+def _topic_similar(a, b):
+    wa = set(re.findall(r"[\u0590-\u05FF]{3,}", a or ""))
+    wb = set(re.findall(r"[\u0590-\u05FF]{3,}", b or ""))
+    if not wa or not wb:
+        return False
+    return len(wa & wb) / min(len(wa), len(wb)) >= 0.6
+
+
 def tzintuk_judge(g, now_il, raw_items):
     """מחזיר {"topic":...} אם יש אירוע חריג מאוד שאפשר לצנתק עליו, אחרת None. לא שולח כלום."""
     token = os.environ.get("YEMOT_TOKEN", "")
@@ -2554,8 +2573,14 @@ def tzintuk_judge(g, now_il, raw_items):
     except Exception:
         pass
     text = "\n---\n".join(i["news_content"].replace("---", " ") for i in recent)
+    hist = tzintuk_recent_topics(state, now_il)
     prev = state.get("topic", "")
-    prompt = TZINTUK_PROMPT + (f"\nהאירוע האחרון שכבר צונתק עליו: {prev}. אל תחזיר true על אותו אירוע." if prev else "")
+    if prev and prev not in hist:
+        hist.append(prev)
+    prompt = TZINTUK_PROMPT + (
+        "\nאירועים שכבר צונתק עליהם בשבוע האחרון:\n" + "\n".join("- " + h for h in hist)
+        + "\nאל תחזיר alert=true על אחד מהאירועים האלה, כולל התפתחויות נוספות שלו (נפגעים נוספים, תגובות, מעצרים, חקירה). "
+        "אירוע חדש מאותו סוג, במקום אחר או בזמן אחר, נחשב אירוע נפרד." if hist else "")
     try:
         data = None
         last_err = None
@@ -2585,6 +2610,9 @@ def tzintuk_judge(g, now_il, raw_items):
     except Exception:
         severity = 0
     if isinstance(data, dict) and data.get("alert") is True and severity >= 9 and data.get("topic"):
+        if any(_topic_similar(str(data["topic"]), h) for h in hist):
+            print(f"Tzintuk: topic matches an event already alerted this week, skipping: {data['topic']}")
+            return None
         return {"topic": str(data["topic"])[:120], "reason": str(data.get("reason", ""))[:240]}
     return None
 
@@ -2613,8 +2641,11 @@ def tzintuk_send(now_il, alert, test=False):
         state = tzintuk_load(token)
         today = now_il.date().isoformat()
         count = state.get("count", 0) if state.get("date") == today else 0
+        hist = [h for h in tzintuk_recent_topics(state, now_il) and state.get("history", [])
+                if (now_il - datetime.fromisoformat(h["ts"])).total_seconds() <= 7 * 86400]
+        hist.append({"ts": now_il.isoformat(), "topic": alert.get("topic", "")})
         new_state = {"date": today, "count": count + 1, "last": now_il.isoformat(),
-                     "topic": alert.get("topic", "")}
+                     "topic": alert.get("topic", ""), "history": hist}
         yemot_upload_bytes(token, f"ivr2:/{POLL_EXT}/{TZINTUK_STATE_NAME}", TZINTUK_STATE_NAME,
                            json.dumps(new_state, ensure_ascii=False).encode("utf-8"))
     return True
@@ -2968,7 +2999,7 @@ FLASH_PROMPT = """
    כלול: מה קרה, איפה ומתי, מספר נפגעים או היקף הנזק אם נמסר, תגובות רשמיות ופעולות כוחות הביטחון, וההתפתחויות האחרונות לפי סדר זמנים.
 2. אם יש פרטים שעדיין לא ידועים, אמור זאת במשפט קצר ("בשלב זה טרם נמסר...") ולא יותר.
 3. נפגעים: מספרים כפי שנמסרו בלבד, בלשון מכובדת ובלי תיאורים גרפיים. אם הנתונים סותרים בין ידיעות, אמור "על פי הדיווחים הראשוניים" וציין את הטווח.
-4. פתח במילים "אנו פותחים ב" ואחריהן תיאור קצר של האירוע בעוצמה שמתאימה לגודלו (אירוע ענק בדרמטיות, בינוני בנימה מתונה). אל תכתוב "כך התפתח האירוע" או "להלן ההשתלשלות": אחרי משפט הפתיחה פשוט ספר לפי סדר זמנים. כתוב משפטים קצרים וברורים, בלשון דיבור תקנית, מספרים במילים.
+4. הכותרת "מבזק חריג בחדשות המידע, השעה…" כבר הוקראה לפני הטקסט שלך, ולכן אל תפתח בכותרת, בהכרזה או בדרמטיזציה. פתח ישירות בסיפור האירוע מתחילתו, לפי סדר זמנים, עד מה שידוע ברגע זה. אל תכתוב "כך התפתח האירוע" או "להלן ההשתלשלות".
 5. אורך: מאה עשרים עד מאתיים וחמישים מילים, בלי כותרות, בלי רשימות ובלי סימני עיצוב.
 6. אל תוסיף דעה, ניתוח, משפטי תמיכה או הערכות. אל תקריא את שם האתר או המקור. אם נאמר שם של גורם רשמי, ציין את תפקידו כפי שכתוב בידיעות בלבד.
 7. אל תכלול תוכן שאינו הולם קהל שומר תורה ומצוות (בידור, ספורט, תיאורים לא צנועים).
@@ -3004,8 +3035,8 @@ def flash_edition(g, raw_text, alert, prev_ctx, now_il):
         return ""
     body = ai_editor.prepare_text_for_tts(text)
     spoken = ai_editor.spoken_time(now_il.hour, now_il.minute) or f"{now_il:%H:%M}"
-    intro = ai_editor.apply_pronunciation(f"עדכון מיוחד, השעה {spoken}.")
-    outro = "עד כאן העדכון המיוחד."
+    intro = "מִבְזָק חָרִיג בְּחַדְשׁוֹת הַמֵּידָע. " + ai_editor.apply_pronunciation(f"השעה {spoken}.")
+    outro = "עד כאן המבזק החריג."
     return f"{intro}\n\n{body}\n\n{outro}"
 
 
@@ -3501,7 +3532,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 64")
+    print("news.py version: 65")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
