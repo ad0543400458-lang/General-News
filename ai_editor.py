@@ -1463,6 +1463,39 @@ def drop_date_time_repeat(text):
     return " ".join(kept)
 
 
+_SAFE_LEAD = re.compile(r'^(\s*[*#>\-]*\s*)(?:בנוסף|כמו כן|במקביל)\s*[,:]?\s+')
+_DANGLING_LEAD = re.compile(r'^\s*[*#>\-]*\s*(?:בתגובה|בעקבות זאת|בעקבות כך|בעקבות הדברים|בעקבות הידיעה|בהמשך לכך|לעומת זאת|מנגד|לאחר מכן|כאמור|על רקע זה|על רקע האמור)\b')
+
+
+def fix_dangling_openers(text):
+    """הידיעה הראשונה במהדורה ובכל קטגוריה לא יכולה להיפתח כהמשך למשהו שלא נאמר.
+    "בנוסף" ודומיו מוסרים. "בתגובה", "בעקבות זאת" ודומיהם מסירים את כל הידיעה, כי בלי הקשר היא מבלבלת."""
+    name_re = re.compile(r'(?:' + _CAT_NAMES + r')')
+    lines = text.split("\n")
+    out = []
+    expect_first = True
+    for ln in lines:
+        if not ln.strip():
+            out.append(ln)
+            continue
+        is_header = not re.sub(r'[\s.:,;\-\u2013\u2014*#>]+', '', name_re.sub("", ln))
+        if is_header or "ועכשיו בהרחבה" in ln:
+            expect_first = True
+            out.append(ln)
+            continue
+        if expect_first:
+            if _DANGLING_LEAD.match(ln):
+                print(f"Removed an item that opened as a continuation: {ln.strip()[:60]}")
+                continue
+            m = _SAFE_LEAD.match(ln)
+            if m:
+                ln = m.group(1) + ln[m.end():]
+                print("Removed a leading connector from the first item of a section.")
+        expect_first = False
+        out.append(ln)
+    return "\n".join(out)
+
+
 def drop_empty_categories(text):
     """מסיר שורות של שמות קטגוריות בלי ידיעה אחריהן, וגם שורה שכולה רשימת שמות קטגוריות."""
     name_re = re.compile(r'(?:' + _CAT_NAMES + r')')
@@ -1499,7 +1532,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                       first_after_shabbat=False, last_before_shabbat=False,
                       holiday=None, lead_hint="", previous_editions="",
                       roster=None, hebrew_date="", prev_mode="regular", since_editions="", repeat_memory=""):
-    print("ai_editor.py version: 60")
+    print("ai_editor.py version: 61")
     api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
@@ -1992,7 +2025,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                 if folder_num == "1":
                     if not with_headlines:
                         raw_output = drop_stray_headline_markers(raw_output)
-                    raw_output = drop_empty_categories(raw_output)
+                    raw_output = drop_empty_categories(fix_dangling_openers(raw_output))
                     if actual_count <= 3:
                         raw_output = strip_all_category_headers(raw_output)
                         raw_output = strip_inline_categories(raw_output)
@@ -2025,7 +2058,7 @@ def edit_news_with_ai(news_text, folder, current_hour=None, TIMEZONE=None,
                     raw_output = drop_weather_headline(raw_output)
                     raw_output = fix_roster_titles(raw_output, roster)
                     raw_output = clean_v56(raw_output)
-                    raw_output = drop_empty_categories(raw_output)
+                    raw_output = drop_empty_categories(fix_dangling_openers(raw_output))
                 else:
                     raw_output = drop_repeated_sentences(raw_output)
                     if folder_num in ("5", "6"):
