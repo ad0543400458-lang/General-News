@@ -1063,7 +1063,10 @@ def run_truth_segment(now_il):
 POLLS_LIVE = True
 
 # כמה סקרים/הימורים פעילים בכל שלוחה (הישנים יוסרו מהרשימה, התיקיות שלהם נשארות)
-POLLS_KEEP_ACTIVE = 3
+POLLS_KEEP_ACTIVE = 3          # הימורים: כמה נשארים ברשימה
+POLLS_CLOSED_EXTRA = ["Q{n}_hearing=tfr"]   # שורות נוספות לכל סקר/הימור סגור: אחרי "הסקר הסתיים" יושמע תפריט (תוצאות / שאלה / יציאה)
+POLLS_OPEN_LAST = 5            # סקרים: כל הסקרים נשארים ברשימה, אבל רק N האחרונים פתוחים להצבעה
+                               # (לשאר נכתב Q{n}_end=yes: "סקר זה הסתיים" ואז תוצאות)
 
 POLLS_MODEL = "gemini-3.5-flash-lite"
 
@@ -1427,7 +1430,7 @@ def tts_to_wav_bytes(text, tag):
                 os.remove(filename)
 
 
-def build_new_ini(ini_text, new_n, keep_active):
+def build_new_ini(ini_text, new_n, keep_active, open_last=None, restore=()):
     """מוסיף את שאלה מספר new_n ל-ext.ini של שלוחת הסקר. מחזיר טקסט חדש או None."""
     newline = "\r\n" if "\r\n" in ini_text else "\n"
     lines = ini_text.splitlines()
@@ -1447,8 +1450,11 @@ def build_new_ini(ini_text, new_n, keep_active):
 
     # החדש בתחילת הרשימה, כדי שיושמע ראשון. נשארים האחרונים בלבד
     old_sorted = sorted(old_numbers, key=lambda x: int(x) if x.isdigit() else -1, reverse=True)
-    new_numbers = [str(new_n)] + old_sorted
-    if keep_active and len(new_numbers) > keep_active:
+    if open_last:
+        # סקרים: כל הסקרים שיש להם הגדרות נשארים ברשימה (כולל כאלה שהוסרו בעבר)
+        old_sorted = sorted(set(old_sorted) | {str(x) for x in restore}, key=lambda x: int(x) if x.isdigit() else -1, reverse=True)
+    new_numbers = [str(new_n)] + [x for x in old_sorted if x != str(new_n)]
+    if keep_active and not open_last and len(new_numbers) > keep_active:
         new_numbers = new_numbers[:keep_active]
 
     out = list(lines)
@@ -1471,6 +1477,22 @@ def build_new_ini(ini_text, new_n, keep_active):
         if re.match(r'^\s*Q\d+_', line):
             insert_at = i + 1
     out[insert_at:insert_at] = clone
+
+    if open_last:
+        # סגירת הסקרים שאינם בין N האחרונים, ופתיחת אלה שכן
+        open_set = set(new_numbers[:open_last])
+        out = [ln for ln in out if not re.match(r'^\s*Q\d+_end\s*=', ln)]
+        closing = []
+        for n in new_numbers[open_last:]:
+            closing.append(f"Q{n}_end=yes")
+            closing += [x.replace("{n}", str(n)) for x in POLLS_CLOSED_EXTRA]
+        if POLLS_CLOSED_EXTRA:
+            out = [ln for ln in out if not any(re.match(r'^\s*' + re.escape(x.replace("{n}", r"\d+").split("=")[0]).replace(r"\\d\+", r"\d+") + r'\s*=', ln) for x in POLLS_CLOSED_EXTRA)]
+        pos = len(out)
+        for i, line in enumerate(out):
+            if re.match(r'^\s*Q\d+_', line):
+                pos = i + 1
+        out[pos:pos] = closing
 
     return newline.join(out) + newline
 
@@ -1496,7 +1518,8 @@ def publish_poll(token, ext, item, label, dry_run):
 
     new_n = (max(existing_numbers) if existing_numbers else 0) + 1
     folder_name = f"{POLLS_FOLDER_PREFIX}{new_n}"
-    new_ini = build_new_ini(ini_text, new_n, POLLS_KEEP_ACTIVE)
+    restore = [n for n in existing_numbers if re.search(rf'(?m)^\s*Q{n}_', ini_text)]
+    new_ini = build_new_ini(ini_text, new_n, None, POLLS_OPEN_LAST, restore)
     if new_ini is None:
         return False
 
@@ -3532,7 +3555,7 @@ def upgraded_main(g):
     save_state = g["save_state"]
     save_history = g["save_history"]
 
-    print("news.py version: 65")
+    print("news.py version: 68")
     old_news = g["load_history"]()
     old_news_set = set(old_news)
     now_il = datetime.now(TIMEZONE)
